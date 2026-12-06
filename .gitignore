@@ -1,0 +1,14 @@
+node_modules/
+.env
+.env.local
+**/.env
+**/.env.local
+contracts/artifacts/
+contracts/cache/
+contracts/types/
+contracts/typechain-types/
+contracts/deployments/
+!contracts/deployments/sepolia.json
+frontend/dist/
+frontend/.vite/
+.DS_Store

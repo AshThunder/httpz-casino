@@ -1,0 +1,225 @@
+# HTTPZ Casino — The End-to-End Encrypted On-Chain Casino
+
+> **From Shielded Payments (Zecasino) → Shielded House (Zama FHEVM)**
+> A private high-roller salon where not only are player balances encrypted using **Zama's official Sepolia ERC-7984 Confidential USDT (`cUSDT`)**, the **house's hidden state itself** — dealer hole cards, 5×5 minefields, crash curves, baccarat shoes, slot reels, 3-card poker hands, dice cups, and Texas Hold'em hole cards — lives and computes encrypted directly on Ethereum via **Zama FHEVM**.
+
+---
+
+## The Thesis: Shielded Payments → Shielded House
+
+Traditional crypto casinos hit a fundamental wall:
+
+- **Zcash / Shielded Payments (Zecasino era):** Shielded transfers hide *who* paid *how much*, but the game engine still runs on a centralized server — forcing players to trust a black-box house RNG and custodial balances.
+- **Public Smart-Contract Casinos:** Putting games on-chain eliminates custodial risk, but public EVM storage leaks every secret immediately — you cannot deal a face-down Blackjack hole card, hide a 5×5 Mines grid, seal a Crash target, keep folded 3-Card Poker hands private, or deal private Hold'em hole cards on a transparent ledger.
+- **HTTPZ Casino on Zama FHEVM (The Shielded House):** By combining **Zama's official ERC-7984 Confidential USDT (`cUSDT` / `cUSDTMock`)** with **Zama FHEVM homomorphic state (`ebool`, `euint8`, `euint16`, `euint32`, `euint64`)** and **ACL-gated decryption**, HTTPZ Casino brings **14 true hidden-information casino games** fully on-chain. Neither validators, indexers, opponents, nor the house can peek at encrypted cards, tiles, reels, Plinko paths, Keno draws, or wagers until the protocol's cryptographic reveal step.
+
+---
+
+## Currency: Official Zama Sepolia `cUSDT` (ERC-7984)
+
+On **Ethereum Sepolia (`11155111`)**, HTTPZ Casino operates natively on **Zama's official Sepolia `cUSDTMock` ERC-7984 wrapper** (registered in `@zama-fhe/sdk`'s Sepolia Wrappers Registry `0x2f0750Bbb0A246059d80e94c454586a7F27a128e`):
+
+- **Confidential Token (`cUSDTMock`):** [`0x4E7B06D78965594eB5EF5414c357ca21E1554491`](https://sepolia.etherscan.io/address/0x4E7B06D78965594eB5EF5414c357ca21E1554491) (`6` decimals, `1:1` wrapper rate)
+- **Underlying ERC-20 (`USDTMock`):** [`0xa7dA08FafDC9097Cc0E7D4f113A61e31d7e8e9b0`](https://sepolia.etherscan.io/address/0xa7dA08FafDC9097Cc0E7D4f113A61e31d7e8e9b0) (permissionless testnet `mint(address,uint256)` faucet)
+- **Player Onboarding:** Mint free testnet `USDTMock`, approve `cUSDTMock`, and `wrap(player, amount)` in-app (or shield/unshield the exact same token at `https://app.zama.org`).
+- **Local Hardhat (`31337`):** `deploy:local` deploys the self-contained local `ConfidentialChip` (`cCHIP`) ERC-7984 mock and seeds `10,000,000 cCHIP` into `CasinoVault` for zero-dependency local testing.
+
+---
+
+## Architecture Overview
+
+HTTPZ Casino consists of **15 live Sepolia contracts** (`CasinoVault` + **14 confidential games**, plus Zama's official Sepolia `cUSDT` wrapper) built with `@fhevm/solidity 0.11.1` (Solidity `0.8.27`) and a **React 19 + Vite + wagmi + `@zama-fhe/react-sdk`** frontend:
+
+```text
+┌────────────────────────────────────────────────────────────────────────────┐
+│                          HTTPZ Casino Architecture                         │
+├────────────────────────────────────────────────────────────────────────────┤
+│  Official Zama Sepolia cUSDT (ERC-7984 Wrapper, 6 decimals)                │
+│    • Encrypted euint64 balances & confidential transfers                   │
+│    • Permissionless USDTMock.mint() -> approve() -> cUSDT.wrap() faucet    │
+│    • House bankroll seeded via cUSDT.wrap(vault, 1,000,000 cUSDT)          │
+├────────────────────────────────────────────────────────────────────────────┤
+│  CasinoVault (Shared Bankroll + Single Operator + Session Key Registry)    │
+│    • Single ERC-7984 operator approval covers all 14 games                 │
+│    • registerSessionKey / revokeSessionKey / resolveActor                  │
+│    • debitPlayer / creditPlayer (House) & escrowFromPlayer / payout (PvP)  │
+├───────────────────────────────────┬────────────────────────────────────────┤
+│  12 House-Banked Games            │  2 PvP / Solo-Bot Hidden-Info Games    │
+│  • ConfidentialBlackjack          │  • LiarsDice                           │
+│  • EncryptedMines                 │  • HeadsUpHoldem                       │
+│  • SealedCrash                    │    (Full PvP rooms + instant Solo Bot) │
+│  • ConfidentialDice               │                                        │
+│  • ConfidentialRoulette           │                                        │
+│  • ConfidentialCoinflip           │                                        │
+│  • ConfidentialBaccarat           │                                        │
+│  • ConfidentialSlots              │                                        │
+│  • ConfidentialThreeCardPoker     │                                        │
+│  • ConfidentialPlinko             │                                        │
+│  • ConfidentialHiLo               │                                        │
+│  • ConfidentialKeno               │                                        │
+└───────────────────────────────────┴────────────────────────────────────────┘
+```
+
+### All 14 Confidential Games — FHEVM Privacy & HCU Profile
+
+| # | Game Contract | Mode | Encrypted On-Chain State | FHE Privacy Guarantee | Reveal & Settlement Path | Est. HCU Profile |
+|---|---|---|---|---|---|---|
+| 1 | `ConfidentialBlackjack` | House | Dealer hole card (`euint8`), player & dealer hands | Dealer hole card stays encrypted under FHE throughout Hit / Stand / Double; bust & 21 checks stay private until stand/bust | `FHE.makePubliclyDecryptable` + `FHE.checkSignatures` KMS proof settles 3:2 natural / 1:1 win / push | Medium (~250k–450k HCU / hand) |
+| 2 | `EncryptedMines` | House | 5×5 mine bitmask (`euint32`), revealed state | All 25 tile states are sealed in a single encrypted bitmask; each click evaluates `(mask >> tile) & 1` homomorphically | Per-tile `makePubliclyDecryptable` + `checkSignatures`; cash out anytime for progressive multiplier up to 24× | Low–Med (~120k–220k HCU / pick) |
+| 3 | `SealedCrash` | House | Sealed crash point & player target (`euint16`) | Player submits encrypted auto-eject target before the curve resolves; homomorphic comparison prevents front-running | Single-round encrypted compare (`target <= crashPoint`) + KMS verified settlement up to 100× | Low (~140k HCU / round) |
+| 4 | `ConfidentialDice` | House | Encrypted roll (`euint8`), target & direction | Roll-under / roll-over target and `FHE.randEuint8()` outcome are evaluated homomorphically in one transaction | Homomorphic win check + `FHE.select` payout via `CasinoVault` up to 49× | Very Low (~100k HCU / roll) |
+| 5 | `ConfidentialRoulette` | House | Encrypted winning pocket `0–36` (`euint8`) & bet | European single-zero spin and bet type (Straight 35:1, Red/Black, Even/Odd, Dozens) resolved privately | Homomorphic pocket match + `CasinoVault` confidential payout | Low (~130k HCU / spin) |
+| 6 | `ConfidentialCoinflip` | House | Encrypted pick (`ebool`) & coin flip (`ebool`) | Player's Heads/Tails side and `FHE.randEbool()` outcome stay encrypted; homomorphic equality settles `1.96×` (2% edge) | `makePubliclyDecryptable` + `checkSignatures` reveals coin side | Very Low (~60k HCU / flip) |
+| 7 | `ConfidentialBaccarat` | House | Encrypted side (`euint8`) & 6-card Punto Banco shoe | Player/Banker/Tie wager and full third-card tableau compute homomorphically with shallow `_addMod10` trees | `makePubliclyDecryptable` + `checkSignatures` verifies 9 `uint8` handles (`Player 2.00×`, `Banker 1.95×`, `Tie 9.00×`) | Med (~300k–450k HCU / hand) |
+| 8 | `ConfidentialSlots` | House | 3 encrypted reels (`euint8[3]`) & multiplier (`euint16`) | 3-reel spin evaluates exact 8-symbol paytable homomorphically (`2.15×` pair up to `50×` Triple Cipher-7, 96.33% RTP) | `makePubliclyDecryptable` + `checkSignatures` reveals `(r0, r1, r2, multiplier)` | Low (~140k HCU / spin) |
+| 9 | `ConfidentialThreeCardPoker` | House | 3 player cards (`userDecrypt`) + 3 dealer cards (`allowThis`) | Player privately decrypts their 3 cards while dealer cards remain sealed; **folding keeps all 6 cards encrypted forever** | `play()` matches Ante and opens all 6 cards via KMS proof + on-chain 3-Card Poker & Q-high qualifier evaluator | Low–Med (~180k HCU / hand) |
+| 10 | `ConfidentialPlinko` | House | Encrypted risk tier (`euint8`) & 8-bit peg path (`euint8`) | Low / Medium / High risk selection and 8-row binomial path resolve homomorphically up to `29×` | `makePubliclyDecryptable` + `checkSignatures` reveals `(pathBits, bucket, multBps)` | Low (~150k HCU / drop) |
+| 11 | `ConfidentialHiLo` | House | Encrypted next card (`euint8`) & survival flag (`ebool`) | Strict higher/lower card streak up to 8 steps (`15.08×`) with sealed card draws and Ace-fishing prevention | Cash out anytime (`streak >= 1`) + KMS `checkSignatures` verifies `(survived, finalCard)` | Low (~130k HCU / guess) |
+| 12 | `ConfidentialKeno` | House | Encrypted 25-bit `pickMask` (`euint32`) & 5-tile draw | Player's 1–5 chosen tiles stay hidden; homomorphic SWAR popcount validates `pickCount` and scores hits up to `50×` | `makePubliclyDecryptable` + `checkSignatures` reveals `(drawMask, hits)` | Med (~280k HCU / draw) |
+| 13 | `LiarsDice` | PvP / Bot | 5 private dice per seat (`euint8[5]`) | Each player's 5-dice cup is ACL-scoped exclusively to its owner; players bid upward on total matching faces | Calling **Liar** opens both cups via KMS `checkSignatures` and awards the escrowed pot | Medium (~260k HCU / round) |
+| 14 | `HeadsUpHoldem` | PvP / Bot | 2 private hole cards per seat (`euint8[2]`) + deck | Hole cards are `FHE.allow`-restricted to each seat across Pre-Flop, Flop, Turn, and River; supports Check, Bet, Call, Raise, Fold | Fold settles immediately; Showdown reveals both hole pairs via KMS proof + on-chain 7-card hand evaluator | Med–High (~350k–600k HCU / hand) |
+
+---
+
+## 3-Option Zero-Popup Wallet UX
+
+Casino games feel broken when every Hit, Tile Pick, or Raise triggers a MetaMask confirmation modal. HTTPZ Casino solves this with **three seamless wallet modes**, switchable anytime in the top-right Salon Header:
+
+1. **Salon Session Key (Recommended for On-Chain Play)**
+   - Connect your main wallet once, approve `CasinoVault` as your single ERC-7984 operator (`cUSDT.setOperator(vault, until)`), and register an ephemeral browser burner key (`vault.registerSessionKey(burner, expiry)`).
+   - Every subsequent bet, hit, tile pick, spin, or poker action is signed silently in the background by the session key — **zero wallet popups**, while your `cUSDT` balance stays securely in your main wallet and can be revoked in one click (`revokeSessionKey`).
+2. **Instant Guest Play (Zero-Wallet Judge Mode)**
+   - Zero setup, zero MetaMask required. Immediately launches with a local ephemeral burner key and a 1,000 `cUSDT` guest bankroll so judges and first-time visitors can play all 14 tables (including Solo Bot PvP) within seconds.
+3. **Direct Wallet**
+   - Standard MetaMask / wagmi EOA flow where every transaction is signed directly by your connected wallet with full Sepolia Etherscan links.
+
+---
+
+## Quickstart
+
+### Prerequisites
+
+- **Node.js** `>= 20` and **npm** `>= 10`
+- For Sepolia deployment: a funded Sepolia deployer key and RPC URL (Alchemy / Infura / PublicNode)
+
+### 1. Install Dependencies & Run Contract Tests (`86 passing`)
+
+```bash
+cd contracts
+npm install
+npm run compile
+npm test
+```
+
+The Hardhat FHEVM test suite covers all contracts across 9 test files (`CoreVault.test.ts`, `ConfidentialBlackjack.test.ts`, `EncryptedMines.test.ts`, `HouseFastGames.test.ts`, `NewCasinoGames.test.ts`, `ExtraCasinoGames.test.ts`, `PvPGames.test.ts`, `SecurityFixes.test.ts`, and `AuditFindings.test.ts`) with **86 passing tests**.
+
+### 2. Deploy All Contracts
+
+**Local Hardhat FHEVM (deploys local `ConfidentialChip` + `CasinoVault` + 14 games, registers all games, mints `10,000,000 cCHIP`, and exports ABIs):**
+
+```bash
+cd contracts
+npm run deploy:local
+```
+
+**Ethereum Sepolia Testnet (uses official Zama Sepolia `cUSDT`, deploys `CasinoVault` + 14 games, registers all 14 games, wraps `1,000,000 cUSDT` house bankroll into `CasinoVault`, and exports ABIs):**
+
+```bash
+cd contracts
+cp .env.example .env
+# Fill in SEPOLIA_RPC_URL and DEPLOYER_PRIVATE_KEY in contracts/.env
+npm run deploy:sepolia
+```
+
+### 3. Run & Deploy the Frontend
+
+```bash
+cd frontend
+npm install
+cp .env.example .env
+# Paste the VITE_* contract addresses printed by deploy.ts into frontend/.env
+npm run dev
+```
+
+Open `http://localhost:5173` in your browser.
+
+**Production Build / Vercel Deployment:**
+
+```bash
+cd frontend
+npm run build
+```
+
+`frontend/vercel.json` is pre-configured with the required **COOP/COEP headers** (`Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp`) needed by Zama FHEVM's multi-threaded WASM prover in production browsers, along with SPA route rewrites.
+
+---
+
+## Sepolia Deployment Addresses
+
+All contracts are deployed and verified live on **Ethereum Sepolia (`chainId: 11155111`)**, wired to **Zama's official Sepolia `cUSDT`**, with all **14 games** authorized on `CasinoVault` (`isAuthorizedGame == true`) and **`1,000,000 cUSDT`** house liquidity wrapped directly into `CasinoVault` ([manifest](contracts/deployments/sepolia.json), liquidity wrap tx [`0x1057b8...5a8ac4`](https://sepolia.etherscan.io/tx/0x1057b89aea7e1c1ca5a7d4a9722a82feb5e29a37c0c0408d1d6bb75adb5a8ac4)):
+
+| Contract | Role | Sepolia Address |
+|---|---|---|
+| `cUSDTMock` (`cUSDT`) | Official Zama ERC-7984 Confidential USDT | [`0x4E7B06D78965594eB5EF5414c357ca21E1554491`](https://sepolia.etherscan.io/address/0x4E7B06D78965594eB5EF5414c357ca21E1554491) |
+| `USDTMock` (`USDT`) | Underlying Sepolia ERC-20 (Public Faucet) | [`0xa7dA08FafDC9097Cc0E7D4f113A61e31d7e8e9b0`](https://sepolia.etherscan.io/address/0xa7dA08FafDC9097Cc0E7D4f113A61e31d7e8e9b0) |
+| `CasinoVault` | Shared `cUSDT` Bankroll & Session Keys | [`0x3C71f8C4149579D629819A393E1155d4505B53A0`](https://sepolia.etherscan.io/address/0x3C71f8C4149579D629819A393E1155d4505B53A0) |
+| `ConfidentialBlackjack` | House Table · Encrypted Hole Card | [`0x8dE92a8Df4492B8e71171B97181F14b632645129`](https://sepolia.etherscan.io/address/0x8dE92a8Df4492B8e71171B97181F14b632645129) |
+| `EncryptedMines` | House Table · 5×5 `euint32` Bitmask | [`0x1A5D4B01e48aEa692a35882D1F02F29bccE9aA7B`](https://sepolia.etherscan.io/address/0x1A5D4B01e48aEa692a35882D1F02F29bccE9aA7B) |
+| `SealedCrash` | House Table · Sealed Auto-Eject | [`0xCAF8B6cf11be145A8bcA7f977dcfC7589dD1ac5b`](https://sepolia.etherscan.io/address/0xCAF8B6cf11be145A8bcA7f977dcfC7589dD1ac5b) |
+| `ConfidentialDice` | House Table · Homomorphic Roll | [`0xB6D73445E40C15D530C60907c05A1554A88d16A3`](https://sepolia.etherscan.io/address/0xB6D73445E40C15D530C60907c05A1554A88d16A3) |
+| `ConfidentialRoulette` | House Table · Single-Zero Spin | [`0x1f6DDB3e4fE5D80B6797282E88dDDE7B1731D934`](https://sepolia.etherscan.io/address/0x1f6DDB3e4fE5D80B6797282E88dDDE7B1731D934) |
+| `ConfidentialCoinflip` | House Table · Encrypted 50/50 Flip (`1.96×`) | [`0xd6fc601EeD5b323D422871B919fEFC4a442B7057`](https://sepolia.etherscan.io/address/0xd6fc601EeD5b323D422871B919fEFC4a442B7057) |
+| `ConfidentialBaccarat` | House Table · Homomorphic Punto Banco | [`0x9cADBdF1bf7c2b1e239E75aD2068C4044E0a3AD9`](https://sepolia.etherscan.io/address/0x9cADBdF1bf7c2b1e239E75aD2068C4044E0a3AD9) |
+| `ConfidentialSlots` | House Table · 3-Reel Cipher-7 Slots (`50×`) | [`0x1B545e3504231F11e51373De7Ae38E2B2f61b021`](https://sepolia.etherscan.io/address/0x1B545e3504231F11e51373De7Ae38E2B2f61b021) |
+| `ConfidentialThreeCardPoker` | House Table · Private 3-Card Poker | [`0xC87a51214b1509A2e68D861c5fE8Ae6AC60801E9`](https://sepolia.etherscan.io/address/0xC87a51214b1509A2e68D861c5fE8Ae6AC60801E9) |
+| `ConfidentialPlinko` | House Table · 8-Row Art Deco Plinko (`29×`) | [`0xAd1dcEd6C1e95A93daD285227a6Fd7Eb5D7C9A98`](https://sepolia.etherscan.io/address/0xAd1dcEd6C1e95A93daD285227a6Fd7Eb5D7C9A98) |
+| `ConfidentialHiLo` | House Table · Progressive Hi-Lo (`15.08×`) | [`0x53773C6E277198F500B9A2ECFA28F0D272243350`](https://sepolia.etherscan.io/address/0x53773C6E277198F500B9A2ECFA28F0D272243350) |
+| `ConfidentialKeno` | House Table · 5×5 Vault Keno (`50×`) | [`0x52fAF031465c20EeD4B5800A88CF72Ab915b0790`](https://sepolia.etherscan.io/address/0x52fAF031465c20EeD4B5800A88CF72Ab915b0790) |
+| `LiarsDice` | PvP / Bot · Private 5-Dice Cup | [`0x861B3884A2DD10B61dB02993AC1D1fe0Eff77ceA`](https://sepolia.etherscan.io/address/0x861B3884A2DD10B61dB02993AC1D1fe0Eff77ceA) |
+| `HeadsUpHoldem` | PvP / Bot · No-Limit Hold'em | [`0x37ACc81E6868F2d443C6431ec9D9a392170c0301`](https://sepolia.etherscan.io/address/0x37ACc81E6868F2d443C6431ec9D9a392170c0301) |
+
+---
+
+## Project Structure
+
+```text
+.
+├── contracts/
+│   ├── contracts/
+│   │   ├── ConfidentialChip.sol           # Local Hardhat ERC-7984 cCHIP mock
+│   │   ├── CasinoVault.sol                # Shared cUSDT bankroll, operator, session keys
+│   │   ├── BaseCasinoGame.sol             # Shared actor resolution, ACL & bet clamping
+│   │   ├── ConfidentialBlackjack.sol      # Encrypted dealer hole card Blackjack
+│   │   ├── EncryptedMines.sol             # 5x5 encrypted bitmask Mines
+│   │   ├── SealedCrash.sol                # Sealed auto-eject Crash
+│   │   ├── ConfidentialDice.sol           # Homomorphic Roll-Under/Over Dice
+│   │   ├── ConfidentialRoulette.sol       # Single-zero Confidential Roulette
+│   │   ├── ConfidentialCoinflip.sol       # Homomorphic 50/50 Coinflip
+│   │   ├── ConfidentialBaccarat.sol       # Homomorphic Punto Banco Baccarat
+│   │   ├── ConfidentialSlots.sol          # 3-Reel Encrypted Slots (up to 50x)
+│   │   ├── ConfidentialThreeCardPoker.sol # Private 3-Card Poker (Q-high qualifier)
+│   │   ├── ConfidentialPlinko.sol         # 8-row Art Deco Plinko (Low/Med/High risk)
+│   │   ├── ConfidentialHiLo.sol           # Progressive Hi-Lo card streak (up to 15.08x)
+│   │   ├── ConfidentialKeno.sol           # 5x5 Vault Keno (1-5 picks, up to 50x)
+│   │   ├── LiarsDice.sol                  # Private 5-dice cup PvP/Bot
+│   │   └── HeadsUpHoldem.sol              # No-Limit Heads-Up Hold'em PvP/Bot
+│   ├── deploy/deploy.ts                   # Sepolia (official cUSDT) & local deploy + ABI export
+│   ├── deployments/                       # Generated <network>.json manifests
+│   └── test/                              # 86 FHEVM mock-coprocessor tests
+└── frontend/
+    ├── src/
+    │   ├── config/contracts.ts            # Network config, addresses, game metadata
+    │   ├── config/generatedAbis.ts        # Auto-exported ABIs for all 16 contracts
+    │   ├── providers/                     # SalonWalletProvider (3 wallet modes) + FHEVM
+    │   ├── components/                    # Noir Salon chrome, header, proof drawer
+    │   ├── pages/                         # 14-game Lobby & Table router
+    │   └── games/                         # All 14 bespoke interactive game tables
+    ├── .env.example                       # All VITE_*_ADDRESS vars + VITE_SEPOLIA_RPC_URL
+    └── vercel.json                        # COOP/COEP headers for FHEVM WASM + SPA rewrites
+```
+
+---
+
+## License
+
+MIT

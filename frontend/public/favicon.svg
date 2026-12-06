@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="gold" x1="8" y1="6" x2="56" y2="58" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F6E299" />
+      <stop offset="50%" stop-color="#D4AF37" />
+      <stop offset="100%" stop-color="#9A741B" />
+    </linearGradient>
+    <radialGradient id="obsidian" cx="50%" cy="35%" r="65%">
+      <stop offset="0%" stop-color="#15211C" />
+      <stop offset="100%" stop-color="#0A0D0C" />
+    </radialGradient>
+  </defs>
+  <!-- Obsidian crest background -->
+  <rect width="64" height="64" rx="14" fill="url(#obsidian)" />
+  <!-- Art Deco octagonal gold cipher border -->
+  <polygon
+    points="20,6 44,6 58,20 58,44 44,58 20,58 6,44 6,20"
+    stroke="url(#gold)"
+    stroke-width="2.2"
+    fill="none"
+  />
+  <polygon
+    points="22,11 42,11 53,22 53,42 42,53 22,53 11,42 11,22"
+    stroke="#D4AF37"
+    stroke-opacity="0.4"
+    stroke-width="1"
+    fill="none"
+  />
+  <!-- Art Deco corner diamond accents -->
+  <rect x="30.2" y="7.5" width="3.6" height="3.6" transform="rotate(45 32 9.3)" fill="#F6E299" />
+  <rect x="30.2" y="52.9" width="3.6" height="3.6" transform="rotate(45 32 54.7)" fill="#F6E299" />
+  <!-- Bold Art Deco Z monogram -->
+  <path
+    d="M20 20H44V24.5L26.5 40.5H44V45H20V40.5L37.5 24.5H20V20Z"
+    fill="url(#gold)"
+  />
+</svg>
