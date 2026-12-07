@@ -1,0 +1,261 @@
+@import "tailwindcss";
+
+@theme {
+  /* Fonts: architectural geometric + clean UI + tabular mono */
+  --font-display: "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* Architectural Midnight Slate & Burnished Gold palette */
+  --color-obsidian: #0E1117;
+  --color-rail: #12161E;
+  --color-surface: #171C26;
+  --color-control: #1F2533;
+  --color-control-hover: #272F40;
+  --color-amber-gold: #E6B23C;
+  --color-amber-gold-hover: #F0C156;
+  --color-cipher-mint: #34D399;
+  --color-velvet-crimson: #F2485B;
+  --color-ink: #F4F5F7;
+  --color-slate-muted: #8E95A5;
+  --color-hairline: rgba(255, 255, 255, 0.08);
+}
+
+@layer base {
+  :root {
+    color-scheme: dark;
+    --bg-obsidian: #0E1117;
+    --bg-rail: #12161E;
+    --bg-card: #171C26;
+    --bg-control: #1F2533;
+    --border-hairline: rgba(255, 255, 255, 0.08);
+    --border-hairline-strong: rgba(255, 255, 255, 0.16);
+    --accent-amber: #E6B23C;
+    --accent-amber-hover: #F0C156;
+    --accent-mint: #34D399;
+    --accent-crimson: #F2485B;
+    --text-primary: #F4F5F7;
+    --text-secondary: #8E95A5;
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+    background-color: var(--bg-obsidian);
+    color: var(--text-primary);
+    font-family: var(--font-sans);
+    font-weight: 500;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-family: var(--font-display);
+  }
+
+  /* Prevent double-tap zoom delay on interactive controls (utilities like touch-none still override) */
+  button,
+  a,
+  select,
+  input,
+  summary,
+  [role="button"],
+  [role="tab"],
+  [role="radio"] {
+    touch-action: manipulation;
+  }
+
+  /* Custom dark architectural scrollbars */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: rgba(142, 149, 165, 0.24) #0E1117;
+  }
+
+  *::-webkit-scrollbar {
+    width: 6px;
+    height: 5px;
+  }
+
+  *::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  *::-webkit-scrollbar-thumb {
+    background: rgba(142, 149, 165, 0.22);
+    border-radius: 999px;
+  }
+
+  *::-webkit-scrollbar-thumb:hover {
+    background: rgba(230, 178, 60, 0.42);
+  }
+
+  *::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+}
+
+/* Hide scrollbars cleanly on horizontal pill/filter strips while keeping touch swipe */
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* Precision utility classes */
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.font-mono-num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Architectural midnight slate studio fallback */
+.carbon-stage-glow {
+  background-color: #0E1117;
+  background-image: radial-gradient(
+    72% 54% at 50% 30%,
+    rgba(30, 37, 51, 0.55) 0%,
+    rgba(14, 17, 23, 0) 78%
+  );
+}
+
+/* Luxury private Monte Carlo emerald-slate baize tabletop stage */
+.stage-table-felt {
+  position: relative;
+  background-color: #0A1512;
+  background-image: radial-gradient(
+    ellipse 82% 72% at 50% 44%,
+    #153229 0%,
+    #0E221C 52%,
+    #0A1512 100%
+  );
+  box-shadow:
+    inset 0 0 110px rgba(3, 9, 7, 0.6),
+    inset 0 1px 0 rgba(230, 178, 60, 0.06);
+}
+
+.stage-table-felt::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  opacity: 0.035;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120' viewBox='0 0 120 120'%3E%3Cfilter id='feltGrain'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23feltGrain)' opacity='1'/%3E%3C/svg%3E");
+  background-size: 120px 120px;
+}
+
+/* Illuminated midnight graphite vault stage with 24px architectural dot-grid */
+.stage-vault-slate {
+  position: relative;
+  background-color: #0E1118;
+  background-image:
+    radial-gradient(rgba(255, 255, 255, 0.04) 1px, transparent 1px),
+    radial-gradient(
+      ellipse 80% 70% at 50% 42%,
+      #1E2533 0%,
+      #141923 54%,
+      #0E1118 100%
+    );
+  background-size: 24px 24px, 100% 100%;
+  background-position: center center, center center;
+  box-shadow:
+    inset 0 0 104px rgba(5, 7, 11, 0.56),
+    inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+
+/* Matte architectural toolbar surface */
+.obsidian-glass {
+  background: #171C26;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+/* Smooth slide-over drawer and modal transitions */
+@keyframes drawerSlideIn {
+  from {
+    opacity: 0;
+    transform: translateX(24px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes modalScaleIn {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes backdropFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes drawerSlideLeftIn {
+  from {
+    opacity: 0;
+    transform: translateX(-24px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+.animate-drawer-in {
+  animation: drawerSlideIn 190ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-drawer-left-in {
+  animation: drawerSlideLeftIn 200ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-modal-in {
+  animation: modalScaleIn 160ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-backdrop-in {
+  animation: backdropFadeIn 150ms ease-out forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-drawer-in,
+  .animate-drawer-left-in,
+  .animate-modal-in,
+  .animate-backdrop-in {
+    animation: none;
+  }
+}
+
+/* User preference reduced-motion suppression */
+[data-reduced-motion="true"] *,
+[data-reduced-motion="true"] *::before,
+[data-reduced-motion="true"] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
+}

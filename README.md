@@ -28,7 +28,7 @@ On **Ethereum Sepolia (`11155111`)**, HTTPZ Casino operates natively on **Zama's
 
 ## Architecture Overview
 
-HTTPZ Casino consists of **15 live Sepolia contracts** (`CasinoVault` + **14 confidential games**, plus Zama's official Sepolia `cUSDT` wrapper) built with `@fhevm/solidity 0.11.1` (Solidity `0.8.27`) and a **React 19 + Vite + wagmi + `@zama-fhe/react-sdk`** frontend:
+HTTPZ Casino consists of **15 live Sepolia contracts** (`CasinoVault` + **14 confidential games**, plus Zama's official Sepolia `cUSDT` wrapper) built with `@fhevm/solidity 0.11.1` (Solidity `0.8.27`), a **React 19 + Vite + Three.js PBR 3D + pure `viem` + `@zama-fhe/sdk@3.9.1`** frontend in `casino-v2/`, and a **serverless gas-sponsorship endpoint** (`casino-v2/api/sponsor-gas.ts`):
 
 ```text
 ┌────────────────────────────────────────────────────────────────────────────┐
@@ -81,17 +81,22 @@ HTTPZ Casino consists of **15 live Sepolia contracts** (`CasinoVault` + **14 con
 
 ---
 
-## 3-Option Zero-Popup Wallet UX
+## Gas-Free Self-Custodial Wallet & Zero-Popup UX
 
-Casino games feel broken when every Hit, Tile Pick, or Raise triggers a MetaMask confirmation modal. HTTPZ Casino solves this with **three seamless wallet modes**, switchable anytime in the top-right Salon Header:
+Casino games break down when every Hit, Tile Pick, or Raise triggers a MetaMask popup or forces new players to hunt for Sepolia ETH faucets. HTTPZ Casino delivers **100% gas-free, zero-popup confidential play** while keeping `msg.sender === player EOA` (preserving full Zama FHEVM ACL privacy / *Zero House Sight*):
 
-1. **Salon Session Key (Recommended for On-Chain Play)**
-   - Connect your main wallet once, approve `CasinoVault` as your single ERC-7984 operator (`cUSDT.setOperator(vault, until)`), and register an ephemeral browser burner key (`vault.registerSessionKey(burner, expiry)`).
-   - Every subsequent bet, hit, tile pick, spin, or poker action is signed silently in the background by the session key — **zero wallet popups**, while your `cUSDT` balance stays securely in your main wallet and can be revoked in one click (`revokeSessionKey`).
-2. **Instant Guest Play (Zero-Wallet Judge Mode)**
-   - Zero setup, zero MetaMask required. Immediately launches with a local ephemeral burner key and a 1,000 `cUSDT` guest bankroll so judges and first-time visitors can play all 14 tables (including Solo Bot PvP) within seconds.
-3. **Direct Wallet**
-   - Standard MetaMask / wagmi EOA flow where every transaction is signed directly by your connected wallet with full Sepolia Etherscan links.
+1. **Inbuilt Self-Custodial Gas-Free Wallet (Recommended)**
+   - Generates a fresh `secp256k1` private key strictly client-side (`generatePrivateKey()` — never sent to any server).
+   - Automatic 4-step live Sepolia onboarding:
+     1. Generate local key (exportable, copyable, downloadable `.json` backup, optional WebCrypto **AES-256-GCM + PBKDF2-SHA256** 150k-iteration passphrase lock, import private key, and 2-step local burn).
+     2. Request free **Sepolia ETH gas drip** (`POST /api/sponsor-gas`, EIP-191 ownership signature, 5-min replay window, rate limits & daily ETH cap; auto-refills silently below `0.004 ETH`).
+     3. Mint & wrap **1,000 official Zama Sepolia `cUSDT`** (`USDTMock.mint` → `approve` → `cUSDT.wrap`).
+     4. One-time **`cUSDT.setOperator(CasinoVault)`** authorization covering all 14 games.
+   - Why **direct ETH sponsorship** instead of a meta-tx relayer: in Zama FHEVM, `FHE.fromExternal` and `FHE.allow` bind to `msg.sender`. A relayer acting as `sessionKey` would gain ACL permission to decrypt player hole cards. Sponsoring ETH directly to the user's local EOA keeps every private card, tile, and die strictly unreadable by the house.
+2. **External Browser Wallets (EIP-6963: MetaMask, Rabby, Phantom, Coinbase, etc.)**
+   - Connect directly with `Direct Wallet` signing or activate a **gas-sponsored Salon Session Key** (`vault.registerSessionKey(burner, expiry)`) for zero-popup play while keeping your `cUSDT` in your primary wallet, revocable & ETH-sweepable in one click.
+3. **Instant Practice Mode**
+   - Immediate local 3D salon play across all 14 tables with a simulated `1,000 cUSDT` bankroll and Ciphertext X-Ray inspector before connecting or switching to Sepolia.
 
 ---
 
@@ -131,26 +136,39 @@ cp .env.example .env
 npm run deploy:sepolia
 ```
 
-### 3. Run & Deploy the Frontend
+### 3. Run & Deploy the Frontend (`casino-v2`)
 
 ```bash
-cd frontend
+cd casino-v2
 npm install
-cp .env.example .env
-# Paste the VITE_* contract addresses printed by deploy.ts into frontend/.env
+cp .env.example .env.local
+# Optional for local /api/sponsor-gas testing: set server-only SPONSOR_PRIVATE_KEY & SEPOLIA_RPC_URL
 npm run dev
 ```
 
-Open `http://localhost:5173` in your browser.
+Open `http://localhost:5175` in your browser. Vite dev middleware serves `/api/sponsor-gas` locally (server-side only; private keys are never bundled into client JS) and applies the required `COOP`/`COEP` headers automatically.
 
 **Production Build / Vercel Deployment:**
 
+Set the Vercel **Root Directory** to `casino-v2`, configure **server-only** environment variables (never prefix secrets with `VITE_`):
+- `SPONSOR_PRIVATE_KEY` — dedicated Sepolia EOA funded with `1–5 Sepolia ETH` for gas-free player drips
+- `SEPOLIA_RPC_URL` — Sepolia JSON-RPC endpoint
+- Optional caps: `SPONSOR_DRIP_ETH=0.015`, `SPONSOR_MIN_BALANCE_ETH=0.004`, `SPONSOR_COOLDOWN_HOURS=6`, `SPONSOR_MAX_DAILY_ETH=0.5`
+
 ```bash
-cd frontend
+cd casino-v2
 npm run build
 ```
 
-`frontend/vercel.json` is pre-configured with the required **COOP/COEP headers** (`Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp`) needed by Zama FHEVM's multi-threaded WASM prover in production browsers, along with SPA route rewrites.
+`casino-v2/vercel.json` is pre-configured with the required **COOP/COEP headers** (`Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp`) needed by Zama FHEVM's multi-threaded TFHE WASM workers, plus SPA route rewrites excluding `/api/*`.
+
+### Verified Live Sepolia E2E Proof Trail (Zero-Popup Inbuilt Wallet)
+
+- **Gas Sponsor Drip (`+0.015 ETH`):** [`0xe18574...440dc3`](https://sepolia.etherscan.io/tx/0xe18574599061838fcb6be852afcf4073b27d35db3e57db54e41276ba2d440dc3)
+- **Vault Shield (`cUSDT.wrap` 1,000 USDT):** [`0xef150b...7f42fa`](https://sepolia.etherscan.io/tx/0xef150b43ae56d0e4019ea4d383b302774bbf6c19cdf60172faa8f5302a7f42fa)
+- **Operator Approval (`cUSDT.setOperator`):** [`0x9464f6...a1bad`](https://sepolia.etherscan.io/tx/0x9464f6495578e9aba73a6632b899095369c535101bc489641af321aea9ba1bad)
+- **Coinflip Round #3 Submit (`flip` ZKPoK):** [`0x82ef93...620cbd`](https://sepolia.etherscan.io/tx/0x82ef93bbf214e6d94e4eba0daf6d9675a8fab82d8bd9375ec20212003d620cbd)
+- **Coinflip Round #3 Reveal (`revealFlip` KMS Proof):** [`0xda3ffa...99e419`](https://sepolia.etherscan.io/tx/0xda3ffab9563cee19e5e959147807fb20059f326054d838af4a49e89e6d99e419)
 
 ---
 
@@ -206,16 +224,26 @@ All contracts are deployed and verified live on **Ethereum Sepolia (`chainId: 11
 │   ├── deploy/deploy.ts                   # Sepolia (official cUSDT) & local deploy + ABI export
 │   ├── deployments/                       # Generated <network>.json manifests
 │   └── test/                              # 86 FHEVM mock-coprocessor tests
-└── frontend/
+├── INVARIANTS.md                          # 25 audited economic, ACL & FHE invariants
+└── casino-v2/
+    ├── api/
+    │   └── sponsor-gas.ts                 # Serverless EIP-191 Sepolia ETH gas sponsor
+    ├── public/art/                        # Luxury salon hero & lobby poster art
     ├── src/
-    │   ├── config/contracts.ts            # Network config, addresses, game metadata
-    │   ├── config/generatedAbis.ts        # Auto-exported ABIs for all 16 contracts
-    │   ├── providers/                     # SalonWalletProvider (3 wallet modes) + FHEVM
-    │   ├── components/                    # Noir Salon chrome, header, proof drawer
-    │   ├── pages/                         # 14-game Lobby & Table router
-    │   └── games/                         # All 14 bespoke interactive game tables
-    ├── .env.example                       # All VITE_*_ADDRESS vars + VITE_SEPOLIA_RPC_URL
-    └── vercel.json                        # COOP/COEP headers for FHEVM WASM + SPA rewrites
+    │   ├── lib/fhe/
+    │   │   ├── contracts.ts               # Sepolia addresses, ERC-7984/Vault ABIs & RPCs
+    │   │   ├── generatedAbis.ts           # Exact Hardhat-generated ABIs (16 contracts)
+    │   │   ├── localWallet.ts             # Client-side keygen + AES-256-GCM passphrase lock
+    │   │   ├── fheClient.ts               # @zama-fhe/sdk + viem ZKPoK, KMS & userDecrypt
+    │   │   └── liveAdapters.ts            # Live Sepolia FHE adapters for all 14 games
+    │   ├── store/casinoStore.tsx          # Wallet, gas sponsor, X-Ray & live ledger state
+    │   ├── components/shell/              # Sidebar, header, Vault drawer, X-Ray inspector
+    │   ├── components/three/              # Real-time Three.js PBR 3D game stages
+    │   ├── views/                         # Lobby, About, Fairness, Help, My Bets, Terms
+    │   └── games/                         # All 14 wired FHEVM + Practice game tables
+    ├── .env.example                       # Public VITE_* overrides & server sponsor env docs
+    ├── vercel.json                        # COOP/COEP headers + SPA rewrites excluding /api/*
+    └── vite.config.ts                     # COOP/COEP headers + local /api/sponsor-gas plugin
 ```
 
 ---
