@@ -340,21 +340,21 @@ export function VaultWalletDrawer() {
     badge: string;
     description: string;
   }[] = [
-    {
-      id: 'session',
-      title: 'Zero-Popup Session Key',
-      badge: 'Recommended',
-      description:
-        'Authorize one ephemeral signer for 6h (gas sponsored) so every spin, deal, or tile pick executes without popups.',
-    },
-    {
-      id: 'direct',
-      title: 'Direct Wallet (EOA)',
-      badge: 'Per-round',
-      description:
-        'Confirm every encrypted wager directly in your connected browser or hardware wallet.',
-    },
-  ];
+      {
+        id: 'session',
+        title: 'Zero-Popup Session Key',
+        badge: 'Recommended',
+        description:
+          'Authorize one ephemeral signer for 6h (gas sponsored) so every spin, deal, or tile pick executes without popups.',
+      },
+      {
+        id: 'direct',
+        title: 'Direct Wallet (EOA)',
+        badge: 'Per-round',
+        description:
+          'Confirm every encrypted wager directly in your connected browser or hardware wallet.',
+      },
+    ];
 
   const shortSessionAddr = sessionAddress ? truncateHex(sessionAddress, 6, 4) : 'Not authorized';
   const estimatedBetsLeft = Math.floor(sessionEthBalance / GAS_PER_BET_ETH);

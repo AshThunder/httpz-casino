@@ -317,14 +317,15 @@ async function main(): Promise<void> {
   fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + "\n", "utf8");
   console.log(`\nSaved deployment manifest -> ${manifestPath}`);
 
-  // 7. Export all compiled ABIs to frontend/src/config/generatedAbis.ts
+  // 7. Export all compiled ABIs to frontend/src/lib/fhe/generatedAbis.ts
   const generatedAbisPath = path.resolve(
     __dirname,
     "..",
     "..",
     "frontend",
     "src",
-    "config",
+    "lib",
+    "fhe",
     "generatedAbis.ts",
   );
   await exportGeneratedAbis(generatedAbisPath);

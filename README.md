@@ -28,7 +28,7 @@ On **Ethereum Sepolia (`11155111`)**, HTTPZ Casino operates natively on **Zama's
 
 ## Architecture Overview
 
-HTTPZ Casino consists of **15 live Sepolia contracts** (`CasinoVault` + **14 confidential games**, plus Zama's official Sepolia `cUSDT` wrapper) built with `@fhevm/solidity 0.11.1` (Solidity `0.8.27`), a **React 19 + Vite + Three.js PBR 3D + pure `viem` + `@zama-fhe/sdk@3.9.1`** frontend in `casino-v2/`, and a **serverless gas-sponsorship endpoint** (`casino-v2/api/sponsor-gas.ts`):
+HTTPZ Casino consists of **15 live Sepolia contracts** (`CasinoVault` + **14 confidential games**, plus Zama's official Sepolia `cUSDT` wrapper) built with `@fhevm/solidity 0.11.1` (Solidity `0.8.27`), a **React 19 + Vite + Three.js PBR 3D + pure `viem` + `@zama-fhe/sdk@3.9.1`** frontend in `frontend/`, and a **serverless gas-sponsorship endpoint** (`frontend/api/sponsor-gas.ts`):
 
 ```text
 ┌────────────────────────────────────────────────────────────────────────────┐
@@ -136,10 +136,10 @@ cp .env.example .env
 npm run deploy:sepolia
 ```
 
-### 3. Run & Deploy the Frontend (`casino-v2`)
+### 3. Run & Deploy the Frontend
 
 ```bash
-cd casino-v2
+cd frontend
 npm install
 cp .env.example .env.local
 # Optional for local /api/sponsor-gas testing: set server-only SPONSOR_PRIVATE_KEY & SEPOLIA_RPC_URL
@@ -150,17 +150,17 @@ Open `http://localhost:5175` in your browser. Vite dev middleware serves `/api/s
 
 **Production Build / Vercel Deployment:**
 
-Set the Vercel **Root Directory** to `casino-v2`, configure **server-only** environment variables (never prefix secrets with `VITE_`):
+Set the Vercel **Root Directory** to `frontend`, configure **server-only** environment variables (never prefix secrets with `VITE_`):
 - `SPONSOR_PRIVATE_KEY` — dedicated Sepolia EOA funded with `1–5 Sepolia ETH` for gas-free player drips
 - `SEPOLIA_RPC_URL` — Sepolia JSON-RPC endpoint
 - Optional caps: `SPONSOR_DRIP_ETH=0.015`, `SPONSOR_MIN_BALANCE_ETH=0.004`, `SPONSOR_COOLDOWN_HOURS=6`, `SPONSOR_MAX_DAILY_ETH=0.5`
 
 ```bash
-cd casino-v2
+cd frontend
 npm run build
 ```
 
-`casino-v2/vercel.json` is pre-configured with the required **COOP/COEP headers** (`Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp`) needed by Zama FHEVM's multi-threaded TFHE WASM workers, plus SPA route rewrites excluding `/api/*`.
+`frontend/vercel.json` is pre-configured with the required **COOP/COEP headers** (`Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp`) needed by Zama FHEVM's multi-threaded TFHE WASM workers, plus SPA route rewrites excluding `/api/*`.
 
 ### Verified Live Sepolia E2E Proof Trail (Zero-Popup Inbuilt Wallet)
 
@@ -225,7 +225,7 @@ All contracts are deployed and verified live on **Ethereum Sepolia (`chainId: 11
 │   ├── deployments/                       # Generated <network>.json manifests
 │   └── test/                              # 86 FHEVM mock-coprocessor tests
 ├── INVARIANTS.md                          # 25 audited economic, ACL & FHE invariants
-└── casino-v2/
+└── frontend/
     ├── api/
     │   └── sponsor-gas.ts                 # Serverless EIP-191 Sepolia ETH gas sponsor
     ├── public/art/                        # Luxury salon hero & lobby poster art

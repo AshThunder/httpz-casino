@@ -16,9 +16,6 @@ contracts/types/
 contracts/typechain-types/
 contracts/deployments/
 !contracts/deployments/sepolia.json
-frontend/
 frontend/dist/
 frontend/.vite/
-casino-v2/dist/
-casino-v2/.vite/
 .DS_Store
