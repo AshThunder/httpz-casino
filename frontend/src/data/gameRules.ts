@@ -499,7 +499,7 @@ export const FAQ_ITEMS: readonly FaqItem[] = [
     category: 'Gameplay',
     question: 'Why are all 14 tables played strictly against the House?',
     answer:
-      'Every game in HTTPZ Casino, including Liar\'s Dice and Heads-Up Texas Hold\'em, settles strictly against the automated on-chain CasinoVault (backed by 1,000,000 cUSDT testnet liquidity). Pure vs. House architecture guarantees instant seating at any hour with zero lobby waiting, zero opponent stalling or collusion, and deterministic cryptographic settlement.',
+      'Every game in HTTPZ Casino, including Liar\'s Dice and Heads-Up Texas Hold\'em, settles strictly against the automated on-chain CasinoVault (backed by 3,000,000 cUSDT testnet liquidity). Pure vs. House architecture guarantees instant seating at any hour with zero lobby waiting, zero opponent stalling or collusion, and deterministic cryptographic settlement.',
   },
   {
     id: 'audio-and-mobile',

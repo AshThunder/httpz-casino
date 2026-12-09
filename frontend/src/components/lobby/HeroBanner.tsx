@@ -298,7 +298,7 @@ export function HeroBanner() {
 
           <div className="mt-2.5">
             <h2 className="font-mono-num text-[21px] font-bold tracking-[-0.02em] leading-tight text-[#F4F5F7]">
-              1,000,000 <span className="text-[15px] font-semibold text-[#D6DBE5]">cUSDT</span>
+              3,000,000 <span className="text-[15px] font-semibold text-[#D6DBE5]">cUSDT</span>
             </h2>
             <p className="mt-1 truncate text-[13px] font-medium text-[#9BA3B4]">
               ERC-7984 liquidity · {verifiedSepoliaProofs} verified Sepolia proofs.

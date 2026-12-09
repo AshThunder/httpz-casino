@@ -37,7 +37,7 @@ HTTPZ Casino consists of **15 live Sepolia contracts** (`CasinoVault` + **14 con
 │  Official Zama Sepolia cUSDT (ERC-7984 Wrapper, 6 decimals)                │
 │    • Encrypted euint64 balances & confidential transfers                   │
 │    • Permissionless USDTMock.mint() -> approve() -> cUSDT.wrap() faucet    │
-│    • House bankroll seeded via cUSDT.wrap(vault, 1,000,000 cUSDT)          │
+│    • House bankroll seeded via cUSDT.wrap(vault, 3,000,000 cUSDT)          │
 ├────────────────────────────────────────────────────────────────────────────┤
 │  CasinoVault (Shared Bankroll + Single Operator + Session Key Registry)    │
 │    • Single ERC-7984 operator approval covers all 14 games                 │
@@ -174,7 +174,7 @@ npm run build
 
 ## Sepolia Deployment Addresses
 
-All contracts are deployed and verified live on **Ethereum Sepolia (`chainId: 11155111`)**, wired to **Zama's official Sepolia `cUSDT`**, with all **14 games** authorized on `CasinoVault` (`isAuthorizedGame == true`) and **`1,000,000 cUSDT`** house liquidity wrapped directly into `CasinoVault` ([manifest](contracts/deployments/sepolia.json), liquidity wrap tx [`0x1057b8...5a8ac4`](https://sepolia.etherscan.io/tx/0x1057b89aea7e1c1ca5a7d4a9722a82feb5e29a37c0c0408d1d6bb75adb5a8ac4)):
+All contracts are deployed and verified live on **Ethereum Sepolia (`chainId: 11155111`)**, wired to **Zama's official Sepolia `cUSDT`**, with all **14 games** authorized on `CasinoVault` (`isAuthorizedGame == true`) and **`3,000,000 cUSDT`** house liquidity wrapped directly into `CasinoVault` ([manifest](contracts/deployments/sepolia.json), initial 1M wrap tx [`0x1057b8...5a8ac4`](https://sepolia.etherscan.io/tx/0x1057b89aea7e1c1ca5a7d4a9722a82feb5e29a37c0c0408d1d6bb75adb5a8ac4) + 2M top-up tx [`0xe6e582...f8272c`](https://sepolia.etherscan.io/tx/0xe6e582ee0c4aa1342b319bc9ebcb046746f36ad85ab76b68cff0c6b420f8272c)):
 
 | Contract | Role | Sepolia Address |
 |---|---|---|
