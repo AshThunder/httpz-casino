@@ -1,23 +1,47 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  BookOpen,
+  ChevronDown,
   Eye,
   EyeOff,
+  FileText,
   Headphones,
+  HelpCircle,
   Loader2,
   Lock,
   Menu,
+  Receipt,
   ScanEye,
   Search,
   Settings,
+  Shield,
+  SlidersHorizontal,
   Volume2,
   VolumeX,
   Wallet,
+  type LucideIcon,
 } from 'lucide-react';
 import { isAmbienceEnabled, setAmbienceEnabled } from '@/lib/audio';
 import { useActiveFheRun } from '@/lib/fhe/fheTelemetry';
 import { OdometerNumber } from '@/components/ui/OdometerNumber';
-import { truncateHex, useCasino } from '@/store/casinoStore';
+import { truncateHex, useCasino, type InfoPageId } from '@/store/casinoStore';
+
+interface HeaderResourceItem {
+  id: InfoPageId | 'preferences';
+  label: string;
+  caption: string;
+  icon: LucideIcon;
+}
+
+const HEADER_RESOURCE_ITEMS: readonly HeaderResourceItem[] = [
+  { id: 'my-bets', label: 'My Bets', caption: 'Wager & payout ledger', icon: Receipt },
+  { id: 'fairness', label: 'Fairness & Vault', caption: 'Sepolia contracts & KMS proofs', icon: Shield },
+  { id: 'help', label: 'Help & Rules', caption: '14-game guides & payouts', icon: HelpCircle },
+  { id: 'about', label: 'About FHE', caption: 'Zero House Sight architecture', icon: BookOpen },
+  { id: 'terms', label: 'Terms & Limits', caption: 'Session caps & legal', icon: FileText },
+  { id: 'preferences', label: 'Preferences', caption: 'Audio, hotkeys & motion', icon: SlidersHorizontal },
+];
 
 export function TopUtilityBar() {
   const {
@@ -46,10 +70,12 @@ export function TopUtilityBar() {
     toggleSound,
     playSfx,
     activeGameId,
+    activePage,
     xrayFeed,
     mobileNavOpen,
     toggleMobileNav,
     openLobby,
+    openPage,
     openCommandSearch,
     openConnectModal,
     openWalletDrawer,
@@ -59,6 +85,47 @@ export function TopUtilityBar() {
   } = useCasino();
 
   const [ambienceOn, setAmbienceOn] = useState<boolean>(() => isAmbienceEnabled());
+  const [resourcesOpen, setResourcesOpen] = useState<boolean>(false);
+  const resourcesRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!resourcesOpen) return;
+    const handlePointerDown = (e: MouseEvent) => {
+      if (resourcesRef.current && !resourcesRef.current.contains(e.target as Node)) {
+        setResourcesOpen(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setResourcesOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [resourcesOpen]);
+
+  const activeResourceItem = HEADER_RESOURCE_ITEMS.find((item) =>
+    item.id === 'preferences'
+      ? false
+      : activeGameId === null && activePage === item.id,
+  );
+
+  const handleSelectResource = useCallback(
+    (id: InfoPageId | 'preferences') => {
+      setResourcesOpen(false);
+      if (id === 'preferences') {
+        openPreferences();
+      } else {
+        openPage(id);
+      }
+      playSfx('click');
+    },
+    [openPage, openPreferences, playSfx],
+  );
   const isMac =
     typeof navigator !== 'undefined' &&
     /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent);
@@ -92,9 +159,9 @@ export function TopUtilityBar() {
         : `Connected direct EOA (${truncateHex(walletAddress ?? '', 6, 4)})`;
 
   return (
-    <header className="sticky top-0 z-20 flex h-[60px] w-full shrink-0 items-center justify-between gap-1.5 sm:gap-2.5 lg:gap-3 bg-[#12161E] border-b border-white/[0.08] px-2.5 sm:px-3.5 lg:px-5">
-      {/* Left: Mobile Menu + Compact Mark (< md) | Quick Search Trigger (md+) */}
-      <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 shrink-0 lg:flex-1 lg:max-w-[172px] xl:max-w-[218px] 2xl:max-w-[232px]">
+    <header className="sticky top-0 z-40 flex h-[60px] w-full shrink-0 items-center justify-between gap-1.5 sm:gap-2.5 lg:gap-3 bg-[#12161E] border-b border-white/[0.08] px-2.5 sm:px-3.5 lg:px-5">
+      {/* Left: Mobile Menu + Compact Mark (< md) | Quick Search + Desktop Resources Dropdown (lg+) */}
+      <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 shrink-0">
         {/* Mobile Hamburger (< md) */}
         <button
           type="button"
@@ -125,7 +192,7 @@ export function TopUtilityBar() {
           onClick={openCommandSearch}
           aria-label="Search 14 games and pages"
           title={`Search games & pages (${shortcutLabel})`}
-          className="hidden md:flex group h-9 w-9 lg:w-full items-center justify-center lg:justify-between gap-2 rounded-lg bg-[#171C26] hover:bg-[#1F2533] border border-white/[0.08] hover:border-white/[0.16] px-0 lg:px-3 text-[13.5px] font-medium text-[#9BA3B4] transition-colors cursor-pointer"
+          className="hidden md:flex group h-9 w-9 lg:w-[172px] xl:w-[214px] items-center justify-center lg:justify-between gap-2 rounded-lg bg-[#171C26] hover:bg-[#1F2533] border border-white/[0.08] hover:border-white/[0.16] px-0 lg:px-3 text-[13.5px] font-medium text-[#9BA3B4] transition-colors cursor-pointer shrink-0"
         >
           <span className="flex items-center gap-2 min-w-0">
             <Search
@@ -140,6 +207,101 @@ export function TopUtilityBar() {
             {shortcutLabel}
           </kbd>
         </button>
+
+        {/* Desktop Resources Dropdown (lg+) */}
+        <div ref={resourcesRef} className="relative hidden lg:block shrink-0">
+          <button
+            type="button"
+            onClick={() => {
+              setResourcesOpen((prev) => !prev);
+              playSfx('toggle');
+            }}
+            aria-haspopup="menu"
+            aria-expanded={resourcesOpen}
+            className={[
+              'flex h-9 items-center gap-1.5 rounded-lg border px-3 text-[13px] font-semibold transition-colors cursor-pointer whitespace-nowrap active:scale-[0.98]',
+              resourcesOpen || activeResourceItem
+                ? 'bg-[#1F2533] border-[#E6B23C]/45 text-[#F4F5F7]'
+                : 'bg-[#171C26] hover:bg-[#1F2533] border-white/[0.08] hover:border-white/[0.16] text-[#D6DBE5] hover:text-[#F4F5F7]',
+            ].join(' ')}
+          >
+            <BookOpen
+              strokeWidth={1.75}
+              className={[
+                'h-3.5 w-3.5 shrink-0',
+                resourcesOpen || activeResourceItem ? 'text-[#E6B23C]' : 'text-[#8E95A5]',
+              ].join(' ')}
+            />
+            <span>{activeResourceItem ? activeResourceItem.label : 'Resources'}</span>
+            <ChevronDown
+              strokeWidth={2}
+              className={[
+                'h-3.5 w-3.5 text-[#8E95A5] transition-transform duration-150',
+                resourcesOpen ? 'rotate-180 text-[#E6B23C]' : '',
+              ].join(' ')}
+            />
+          </button>
+
+          {resourcesOpen && (
+            <div
+              role="menu"
+              aria-label="Casino resources"
+              className="absolute left-0 top-[calc(100%+8px)] z-50 w-[264px] rounded-xl bg-[#131720] border border-white/[0.11] p-1.5 shadow-[0_18px_48px_rgba(0,0,0,0.65)] animate-modal-in"
+            >
+              <div className="px-2.5 py-1.5 text-[10.5px] font-bold uppercase tracking-[0.09em] text-[#7D8596]">
+                Resources &amp; Verification
+              </div>
+              <div className="space-y-0.5">
+                {HEADER_RESOURCE_ITEMS.map((item) => {
+                  const Icon = item.icon;
+                  const isActive =
+                    item.id === 'preferences'
+                      ? preferencesOpen
+                      : activeGameId === null && activePage === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      role="menuitem"
+                      onClick={() => handleSelectResource(item.id)}
+                      className={[
+                        'flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors cursor-pointer',
+                        isActive
+                          ? 'bg-[#1F2533] text-[#F4F5F7]'
+                          : 'text-[#D6DBE5] hover:bg-[#1A202D] hover:text-[#F4F5F7]',
+                      ].join(' ')}
+                    >
+                      <div
+                        className={[
+                          'flex h-7 w-7 shrink-0 items-center justify-center rounded-md border',
+                          isActive
+                            ? 'bg-[#252D3E] border-[#E6B23C]/40 text-[#E6B23C]'
+                            : 'bg-[#171C26] border-white/[0.07] text-[#8E95A5]',
+                        ].join(' ')}
+                      >
+                        <Icon strokeWidth={1.75} className="h-3.5 w-3.5" />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate text-[13px] font-semibold leading-tight">
+                          {item.label}
+                        </div>
+                        <div className="mt-0.5 truncate text-[11px] font-medium text-[#858E9F]">
+                          {item.caption}
+                        </div>
+                      </div>
+                      {isActive && (
+                        <span
+                          aria-hidden="true"
+                          className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#E6B23C]"
+                        />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Center: Honest 2-State Architectural Balance & Wallet Bar */}

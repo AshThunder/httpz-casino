@@ -36,7 +36,11 @@ const config: HardhatUserConfig = {
     },
   },
   etherscan: {
+    enabled: Boolean(ETHERSCAN_API_KEY),
     apiKey: ETHERSCAN_API_KEY,
+  },
+  sourcify: {
+    enabled: true,
   },
   paths: {
     sources: "./contracts",

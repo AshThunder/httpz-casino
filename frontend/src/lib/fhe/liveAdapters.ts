@@ -1183,6 +1183,44 @@ export async function liveLiarsBid(
 }> {
   onStatus?.(`Submitting bid ${qty}× [${face}] on Sepolia...`);
   const txHash = await bridge.liveWriteGame('liars-dice', 'placeBid', [matchId, qty, face], onStatus);
+
+  // Read the solo bot's reply straight from this tx's receipt events (deterministic),
+  // instead of a follow-up getMatch() read that a lagging RPC replica may answer with
+  // pre-bid state (which would make the UI suggest a bid lower than the real on-chain bid).
+  const ZERO_ADDR = '0x0000000000000000000000000000000000000000';
+  const { allArgs: bids } = await fetchReceiptAndEvent<{
+    matchId: bigint;
+    bidder: string;
+    quantity: number | bigint;
+    face: number | bigint;
+  }>(txHash, GAME_ABI_MAP['liars-dice'], 'BidPlaced');
+  const botBid = bids.find((b) => String(b.bidder).toLowerCase() === ZERO_ADDR);
+  if (botBid) {
+    return {
+      txHash,
+      state: 2, // MatchState.Active — bot raised, player's turn again
+      lastBidder: ZERO_ADDR,
+      lastBidQty: asNumber(botBid.quantity),
+      lastBidFace: asNumber(botBid.face),
+    };
+  }
+
+  const { args: liar } = await fetchReceiptAndEvent<{ matchId: bigint }>(
+    txHash,
+    GAME_ABI_MAP['liars-dice'],
+    'LiarCalled',
+  );
+  if (liar) {
+    return {
+      txHash,
+      state: 3, // MatchState.ReadyToSettle — bot called LIAR on our bid
+      lastBidder: '',
+      lastBidQty: qty,
+      lastBidFace: face,
+    };
+  }
+
+  // Fallback: read on-chain state
   const info = await bridge.liveReadGame<readonly unknown[]>('liars-dice', 'getMatch', [matchId]);
   return {
     txHash,

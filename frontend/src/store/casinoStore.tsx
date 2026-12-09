@@ -2121,12 +2121,17 @@ export function CasinoProvider({ children }: { children: ReactNode }) {
       fheTelemetry.startSubmit(gameId, functionName);
       try {
         await ensureSponsoredGasFor(actor, actor.address, onStatus);
+        // LiarsDice solo-bot branches on `block.prevrandao` inside placeBid: a raise costs
+        // ~160k gas but a bot LIAR call runs the full FHE dice count (~2.7M gas).
+        const minGas =
+          gameId === 'liars-dice' && functionName === 'placeBid' ? 3_500_000n : undefined;
         const { hash } = await writeContractAndWaitReliable(actor, {
           address: LIVE_ADDRESSES.games[gameId],
           abi: GAME_ABI_MAP[gameId],
           functionName,
           args,
           retryOnReplicaLag: true,
+          minGas,
           onTxHash: (txHash) => {
             fheTelemetry.attachTxHash(gameId, functionName, txHash);
           },

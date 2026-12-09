@@ -746,6 +746,48 @@ async function resolveNextLocalNonce(address: Address, forceBumpFrom?: number): 
   return next;
 }
 
+const MAX_RETRY_GAS = 12_000_000n;
+
+/**
+ * Estimates gas and pads it (+35% + 30k). Raw `eth_estimateGas` returns the *exact minimum*
+ * for the simulated block, so any state or `block.prevrandao` difference at inclusion time
+ * (e.g. LiarsDice's on-chain bot choosing a different branch) would run out of gas.
+ * Returns `undefined` when estimation itself fails so viem re-estimates and surfaces the
+ * real revert reason (keeping replica-lag retry logic intact).
+ */
+async function resolvePaddedGas(
+  signer: SignerBundle,
+  params: {
+    address: Address;
+    abi: Abi;
+    functionName: string;
+    args?: readonly unknown[];
+    minGas?: bigint;
+  },
+  override?: bigint,
+): Promise<bigint | undefined> {
+  if (override) return override;
+  try {
+    const est = await getSepoliaPublicClient().estimateContractGas({
+      account: signer.account,
+      address: params.address,
+      abi: params.abi,
+      functionName: params.functionName,
+      args: params.args ?? [],
+    });
+    let padded = (est * 135n) / 100n + 30_000n;
+    if (params.minGas && padded < params.minGas) padded = params.minGas;
+    return padded;
+  } catch {
+    return undefined;
+  }
+}
+
+function isOutOfGasReceipt(receipt: TransactionReceipt, gasLimit: bigint | undefined): boolean {
+  if (!gasLimit || gasLimit <= 0n) return false;
+  return receipt.gasUsed * 100n >= gasLimit * 99n;
+}
+
 export async function writeContractAndWaitReliable(
   signer: SignerBundle,
   params: {
@@ -756,6 +798,8 @@ export async function writeContractAndWaitReliable(
     retryOnReplicaLag?: boolean;
     timeoutMs?: number;
     onTxHash?: (hash: Hex) => void;
+    /** Minimum gas limit floor for calls whose execution path can branch at inclusion time. */
+    minGas?: bigint;
   },
 ): Promise<{ hash: Hex; receipt: TransactionReceipt }> {
   const client = getSepoliaPublicClient();
@@ -763,6 +807,7 @@ export async function writeContractAndWaitReliable(
 
   // External wallets (MetaMask / EIP-6963) manage their own nonce queue
   if (!signer.isLocal) {
+    const gas = await resolvePaddedGas(signer, params);
     const hash = await signer.walletClient.writeContract({
       account: signer.account,
       chain: sepolia,
@@ -770,6 +815,7 @@ export async function writeContractAndWaitReliable(
       abi: params.abi,
       functionName: params.functionName,
       args: params.args ?? [],
+      ...(gas ? { gas } : {}),
     });
     params.onTxHash?.(hash);
     const receipt = await client.waitForTransactionReceipt({
@@ -778,6 +824,11 @@ export async function writeContractAndWaitReliable(
       pollingInterval: 1_500,
     });
     if (receipt.status === 'reverted') {
+      if (isOutOfGasReceipt(receipt, gas)) {
+        throw new Error(
+          `Transaction ${params.functionName} ran out of gas on Sepolia (${hash.slice(0, 10)}...). Please retry.`,
+        );
+      }
       throw new Error(`Transaction ${params.functionName} reverted on Sepolia (${hash.slice(0, 10)}...).`);
     }
     return { hash, receipt };
@@ -788,10 +839,12 @@ export async function writeContractAndWaitReliable(
     const maxAttempts = 5;
     let lastErr: unknown;
     let forcedFloor: number | undefined;
+    let gasOverride: bigint | undefined;
 
     for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
       const nonce = await resolveNextLocalNonce(signer.address, forcedFloor);
       try {
+        const gas = await resolvePaddedGas(signer, params, gasOverride);
         const hash = await signer.walletClient.writeContract({
           account: signer.account,
           chain: sepolia,
@@ -800,6 +853,7 @@ export async function writeContractAndWaitReliable(
           functionName: params.functionName,
           args: params.args ?? [],
           nonce,
+          ...(gas ? { gas } : {}),
         });
 
         // Reserve next nonce immediately on successful broadcast
@@ -815,6 +869,15 @@ export async function writeContractAndWaitReliable(
           pollingInterval: 1_500,
         });
         if (receipt.status === 'reverted') {
+          // Out-of-gas (gasUsed == gasLimit): retry automatically with a doubled limit
+          if (isOutOfGasReceipt(receipt, gas) && gas && attempt < maxAttempts) {
+            const doubled = gas * 2n;
+            gasOverride = doubled > MAX_RETRY_GAS ? MAX_RETRY_GAS : doubled;
+            lastErr = new Error(
+              `Transaction ${params.functionName} ran out of gas on Sepolia (${hash.slice(0, 10)}...).`,
+            );
+            continue;
+          }
           throw new Error(
             `Transaction ${params.functionName} reverted on Sepolia (${hash.slice(0, 10)}...).`,
           );
