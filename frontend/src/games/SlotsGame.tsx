@@ -656,7 +656,7 @@ export function SlotsGame() {
             </button>
 
             {liveError ? (
-              <div className="rounded-lg bg-[#2A141A] border border-[#F2485B]/35 px-3 py-2 text-[12px] text-[#FCA5A5]">
+              <div className="rounded-lg bg-[#2A141A] border border-[#F2485B]/35 px-3 py-2 text-[12px] leading-snug text-[#FCA5A5] break-words [overflow-wrap:anywhere]">
                 {liveError}
               </div>
             ) : null}

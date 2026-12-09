@@ -1279,12 +1279,21 @@ export function ThreeMinesStage({
       canvas.style.cursor = isTileInteractive(idx) ? 'pointer' : 'default';
     };
 
+    let pointerDownOnCanvas = false;
+
+    const onPointerDown = () => {
+      pointerDownOnCanvas = true;
+    };
+
     const onPointerLeave = () => {
+      pointerDownOnCanvas = false;
       stateRef.current.hoveredIndex = null;
       canvas.style.cursor = 'default';
     };
 
     const onClick = (ev: MouseEvent) => {
+      if (!pointerDownOnCanvas) return;
+      pointerDownOnCanvas = false;
       const idx = pickTileAtClient(ev.clientX, ev.clientY);
       if (idx !== null && isTileInteractive(idx)) {
         onTileClickRef.current(idx);
@@ -1296,6 +1305,7 @@ export function ThreeMinesStage({
       setWebglFailed(true);
     };
 
+    canvas.addEventListener('pointerdown', onPointerDown, { passive: true });
     canvas.addEventListener('pointermove', onPointerMove, { passive: true });
     canvas.addEventListener('pointerleave', onPointerLeave, { passive: true });
     canvas.addEventListener('click', onClick);
@@ -1510,6 +1520,7 @@ export function ThreeMinesStage({
     return () => {
       if (rafId !== null) window.cancelAnimationFrame(rafId);
       ro.disconnect();
+      canvas.removeEventListener('pointerdown', onPointerDown);
       canvas.removeEventListener('pointermove', onPointerMove);
       canvas.removeEventListener('pointerleave', onPointerLeave);
       canvas.removeEventListener('click', onClick);

@@ -1,6 +1,6 @@
 import type { Hex } from 'viem';
 import type { GameId } from '@/data/games';
-import { GAME_ABI_MAP, toCusdtUnits } from './contracts';
+import { GAME_ABI_MAP, ZERO_HANDLE, toCusdtUnits } from './contracts';
 import {
   fetchReceiptAndEvent,
   type FheInputSpec,
@@ -86,6 +86,40 @@ function asBool(v: unknown): boolean {
 
 function shortProof(hex: Hex): string {
   return hex.length > 18 ? `${hex.slice(0, 8)}...${hex.slice(-6)}` : hex;
+}
+
+/**
+ * Reads an on-chain array of FHE reveal/showdown handles, automatically retrying
+ * if a lagging RPC replica still returns empty or ZERO_HANDLE (`0x0000...0000`)
+ * entries immediately after a state-changing settlement tx (`stand`, `cashout`, `callLiar`, etc.).
+ */
+async function readNonZeroHandles(
+  bridge: LiveFheBridge,
+  gameId: GameId,
+  functionName: string,
+  args: readonly unknown[],
+  onStatus?: (msg: string) => void,
+): Promise<Hex[]> {
+  const delays = [1400, 2200, 3200, 4500, 6000] as const;
+  const maxAttempts = delays.length + 1;
+  let lastHandles: Hex[] = [];
+
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    const handles = await bridge.liveReadGame<Hex[]>(gameId, functionName, args);
+    lastHandles = handles;
+    const valid =
+      Array.isArray(handles) &&
+      handles.length > 0 &&
+      handles.every((h) => typeof h === 'string' && h.length === 66 && h !== ZERO_HANDLE);
+    if (valid) return handles;
+
+    if (attempt < maxAttempts) {
+      onStatus?.(`Syncing on-chain reveal handles (${attempt}/${maxAttempts})...`);
+      await new Promise((resolve) => setTimeout(resolve, delays[attempt - 1]));
+    }
+  }
+
+  return lastHandles;
 }
 
 // ============================================================================
@@ -393,9 +427,13 @@ export async function playLivePlinko(
   );
   if (!args) throw new Error('PlinkoDropped event missing in Sepolia receipt.');
 
-  const revealHandles = await bridge.liveReadGame<Hex[]>('plinko', 'getRevealHandles', [
-    args.roundId,
-  ]);
+  const revealHandles = await readNonZeroHandles(
+    bridge,
+    'plinko',
+    'getRevealHandles',
+    [args.roundId],
+    onStatus,
+  );
   const dec = await bridge.livePollPublicDecrypt(revealHandles, (a, m) => {
     onStatus?.(`Polling Zama KMS peg path proof (${a}/${m})...`);
   });
@@ -458,9 +496,13 @@ export async function playLiveSlots(
   }>(txHash, GAME_ABI_MAP.slots, 'SlotsSpun');
   if (!args) throw new Error('SlotsSpun event missing in Sepolia receipt.');
 
-  const revealHandles = await bridge.liveReadGame<Hex[]>('slots', 'getRevealHandles', [
-    args.roundId,
-  ]);
+  const revealHandles = await readNonZeroHandles(
+    bridge,
+    'slots',
+    'getRevealHandles',
+    [args.roundId],
+    onStatus,
+  );
   const dec = await bridge.livePollPublicDecrypt(revealHandles, (a, m) => {
     onStatus?.(`Polling Zama KMS 3-reel proof (${a}/${m})...`);
   });
@@ -533,9 +575,13 @@ export async function playLiveBaccarat(
   );
   if (!args) throw new Error('BaccaratPlayed event missing in Sepolia receipt.');
 
-  const revealHandles = await bridge.liveReadGame<Hex[]>('baccarat', 'getRevealHandles', [
-    args.roundId,
-  ]);
+  const revealHandles = await readNonZeroHandles(
+    bridge,
+    'baccarat',
+    'getRevealHandles',
+    [args.roundId],
+    onStatus,
+  );
   const dec = await bridge.livePollPublicDecrypt(revealHandles, (a, m) => {
     onStatus?.(`Polling Zama KMS shoe proof (${a}/${m})...`);
   });
@@ -613,9 +659,13 @@ export async function playLiveKeno(
   );
   if (!args) throw new Error('KenoPlayed event missing in Sepolia receipt.');
 
-  const revealHandles = await bridge.liveReadGame<Hex[]>('keno', 'getRevealHandles', [
-    args.roundId,
-  ]);
+  const revealHandles = await readNonZeroHandles(
+    bridge,
+    'keno',
+    'getRevealHandles',
+    [args.roundId],
+    onStatus,
+  );
   const dec = await bridge.livePollPublicDecrypt(revealHandles, (a, m) => {
     onStatus?.(`Polling Zama KMS 5-ball draw (${a}/${m})...`);
   });
@@ -690,15 +740,29 @@ export async function liveMinesRevealTile(
   onStatus?: (msg: string) => void,
 ): Promise<{ txHash: Hex; hitMineHandle: Hex; hitMine: boolean }> {
   onStatus?.(`Sweeping tile #${tileIdx + 1} on Sepolia...`);
-  const txHash = await bridge.liveWriteGame('mines', 'revealTile', [gameId, tileIdx], onStatus);
-  const { args } = await fetchReceiptAndEvent<{ hitMine: Hex }>(
-    txHash,
-    GAME_ABI_MAP.mines,
-    'TileRevealed',
-  );
-  const hitMineHandle =
-    args?.hitMine ??
-    (await bridge.liveReadGame<Hex>('mines', 'getTileResultHandle', [gameId, tileIdx]));
+  let txHash: Hex = ('0x' + '0'.repeat(64)) as Hex;
+  let hitMineHandle: Hex | undefined;
+  try {
+    txHash = await bridge.liveWriteGame('mines', 'revealTile', [gameId, tileIdx], onStatus);
+    const { args } = await fetchReceiptAndEvent<{ hitMine: Hex }>(
+      txHash,
+      GAME_ABI_MAP.mines,
+      'TileRevealed',
+    );
+    hitMineHandle = args?.hitMine;
+  } catch (err) {
+    const msg = err instanceof Error ? err.message.toLowerCase() : String(err).toLowerCase();
+    // Recover seamlessly if tile was already revealed on-chain during a prior attempt whose decrypt dropped
+    if (!msg.includes('tilealreadyrevealed')) {
+      throw err;
+    }
+  }
+  if (!hitMineHandle) {
+    hitMineHandle = await bridge.liveReadGame<Hex>('mines', 'getTileResultHandle', [
+      gameId,
+      tileIdx,
+    ]);
+  }
   onStatus?.('Decrypting private tile result via EIP-712...');
   const clear = await bridge.liveUserDecrypt('mines', hitMineHandle);
   return { txHash, hitMineHandle, hitMine: asBool(clear) };
@@ -709,12 +773,37 @@ export async function liveMinesFinishAndReveal(
   gameId: bigint,
   shouldCashout: boolean,
   onStatus?: (msg: string) => void,
-): Promise<{ revealTxHash: Hex; mineIndices: number[]; survived: boolean; proofSignature: string }> {
+  onCashoutConfirmed?: (info: { cashoutTxHash: Hex; multiplierBps?: number }) => void,
+): Promise<{
+  revealTxHash: Hex;
+  cashoutTxHash?: Hex;
+  multiplierBps?: number;
+  mineIndices: number[];
+  survived: boolean;
+  proofSignature: string;
+}> {
+  let cashoutTxHash: Hex | undefined;
+  let multiplierBps: number | undefined;
   if (shouldCashout) {
     onStatus?.('Settling EncryptedMines cashout on Sepolia...');
-    await bridge.liveWriteGame('mines', 'cashout', [gameId], onStatus);
+    cashoutTxHash = await bridge.liveWriteGame('mines', 'cashout', [gameId], onStatus);
+    const { args: co } = await fetchReceiptAndEvent<{ multiplierBps: bigint }>(
+      cashoutTxHash,
+      GAME_ABI_MAP.mines,
+      'GameCashedOut',
+    ).catch(() => ({ args: undefined }));
+    if (co?.multiplierBps !== undefined) {
+      multiplierBps = asNumber(co.multiplierBps);
+    }
+    onCashoutConfirmed?.({ cashoutTxHash, multiplierBps });
   }
-  const revealHandles = await bridge.liveReadGame<Hex[]>('mines', 'getRevealHandles', [gameId]);
+  const revealHandles = await readNonZeroHandles(
+    bridge,
+    'mines',
+    'getRevealHandles',
+    [gameId],
+    onStatus,
+  );
   const dec = await bridge.livePollPublicDecrypt(revealHandles, (a, m) => {
     onStatus?.(`Polling Zama KMS minefield reveal (${a}/${m})...`);
   });
@@ -737,6 +826,8 @@ export async function liveMinesFinishAndReveal(
   }
   return {
     revealTxHash,
+    cashoutTxHash,
+    multiplierBps,
     mineIndices,
     survived: rev ? Boolean(rev.survived) : true,
     proofSignature: shortProof(dec.decryptionProof),
@@ -886,6 +977,7 @@ export async function liveBlackjackStandAndReveal(
   bridge: LiveFheBridge,
   gameId: bigint,
   onStatus?: (msg: string) => void,
+  options?: { skipStand?: boolean; onStandConfirmed?: () => void },
 ): Promise<{
   revealTxHash: Hex;
   dealerHoleCard: number;
@@ -895,9 +987,18 @@ export async function liveBlackjackStandAndReveal(
   outcome: 0 | 1 | 2 | 3;
   proofSignature: string;
 }> {
-  onStatus?.('Standing & requesting dealer hole card resolution...');
-  await bridge.liveWriteGame('blackjack', 'stand', [gameId], onStatus);
-  const showHandles = await bridge.liveReadGame<Hex[]>('blackjack', 'getShowdownHandles', [gameId]);
+  if (!options?.skipStand) {
+    onStatus?.('Standing & requesting dealer hole card resolution...');
+    await bridge.liveWriteGame('blackjack', 'stand', [gameId], onStatus);
+    options?.onStandConfirmed?.();
+  }
+  const showHandles = await readNonZeroHandles(
+    bridge,
+    'blackjack',
+    'getShowdownHandles',
+    [gameId],
+    onStatus,
+  );
   const dec = await bridge.livePollPublicDecrypt(showHandles, (a, m) => {
     onStatus?.(`Polling Zama KMS dealer reveal (${a}/${m})...`);
   });
@@ -978,9 +1079,13 @@ export async function liveTcpPlayAndReveal(
 }> {
   onStatus?.('Matching Play bet on Sepolia...');
   await bridge.liveWriteGame('three-card-poker', 'play', [gameId], onStatus);
-  const showHandles = await bridge.liveReadGame<Hex[]>('three-card-poker', 'getShowdownHandles', [
-    gameId,
-  ]);
+  const showHandles = await readNonZeroHandles(
+    bridge,
+    'three-card-poker',
+    'getShowdownHandles',
+    [gameId],
+    onStatus,
+  );
   const dec = await bridge.livePollPublicDecrypt(showHandles, (a, m) => {
     onStatus?.(`Polling Zama KMS showdown proof (${a}/${m})...`);
   });
@@ -1105,9 +1210,13 @@ export async function liveLiarsCallAndSettle(
     onStatus?.('Calling LIAR! Lifting both sealed cups on Sepolia...');
     await bridge.liveWriteGame('liars-dice', 'callLiar', [matchId], onStatus);
   }
-  const pubHandles = await bridge.liveReadGame<Hex[]>('liars-dice', 'getPublicDecryptHandles', [
-    matchId,
-  ]);
+  const pubHandles = await readNonZeroHandles(
+    bridge,
+    'liars-dice',
+    'getPublicDecryptHandles',
+    [matchId],
+    onStatus,
+  );
   const dec = await bridge.livePollPublicDecrypt(pubHandles, (a, m) => {
     onStatus?.(`Polling Zama KMS 10-dice showdown (${a}/${m})...`);
   });
@@ -1249,9 +1358,13 @@ export async function liveHoldemSettleShowdown(
   isTie: boolean;
   proofSignature: string;
 }> {
-  const pubHandles = await bridge.liveReadGame<Hex[]>('holdem', 'getPublicDecryptHandles', [
-    tableId,
-  ]);
+  const pubHandles = await readNonZeroHandles(
+    bridge,
+    'holdem',
+    'getPublicDecryptHandles',
+    [tableId],
+    onStatus,
+  );
   const dec = await bridge.livePollPublicDecrypt(pubHandles, (a, m) => {
     onStatus?.(`Polling Zama KMS Hold'em showdown (${a}/${m})...`);
   });

@@ -24,13 +24,16 @@ const QUICK_BETS = [10, 25, 50, 100] as const;
 
 function calcMultiplier(mines: number, safeCleared: number): number {
   if (safeCleared <= 0) return 1;
-  let prob = 1;
+  // Exact EncryptedMines.sol integer BPS math (RTP_BPS = 9900, BPS_DENOMINATOR = 10000)
+  let num = 9900n;
+  let den = 1n;
   for (let i = 0; i < safeCleared; i += 1) {
-    prob *= (TOTAL_TILES - mines - i) / (TOTAL_TILES - i);
+    num *= BigInt(TOTAL_TILES - i);
+    den *= BigInt(TOTAL_TILES - mines - i);
   }
-  if (prob <= 0) return 1;
-  const raw = 0.99 / prob;
-  return Math.max(1.01, Math.floor(raw * 100) / 100);
+  if (den <= 0n) return 1;
+  const bps = Number(num / den);
+  return Math.max(1.01, bps / 10_000);
 }
 
 function generateMineSet(count: number): Set<number> {
@@ -82,6 +85,7 @@ export function MinesGame() {
 
   const settleTimerRef = useRef<number | null>(null);
   const liveGameIdRef = useRef<bigint | null>(null);
+  const liveCashedOutRef = useRef<{ gameId: bigint; multiplierBps?: number } | null>(null);
   const mountedRef = useRef<boolean>(true);
 
   useEffect(() => {
@@ -168,21 +172,32 @@ export function MinesGame() {
       setProofStatus('decrypting');
       setProofLabel('Settling minefield & polling Zama KMS proof...');
       try {
+        const alreadyCashed = liveCashedOutRef.current?.gameId === gameId;
         // EncryptedMines.sol requires cashout() before revealBoard() to mark mineMask publicly decryptable (pays 0 if busted)
-        const rev = await liveMinesFinishAndReveal(casino, gameId, true, (msg) => {
-          if (!mountedRef.current) return;
-          setProofLabel(msg);
-        });
+        const rev = await liveMinesFinishAndReveal(
+          casino,
+          gameId,
+          !alreadyCashed,
+          (msg) => {
+            if (!mountedRef.current) return;
+            setProofLabel(msg);
+          },
+          (info) => {
+            liveCashedOutRef.current = { gameId, multiplierBps: info.multiplierBps };
+          },
+        );
         if (!mountedRef.current) return;
         const realMines = new Set(rev.mineIndices);
         const sortedMines = [...rev.mineIndices].sort((a, b) => a - b);
         const survived = detonatedIdx === null && rev.survived;
+        const confirmedBps = rev.multiplierBps ?? liveCashedOutRef.current?.multiplierBps;
         setMines(realMines);
         liveGameIdRef.current = null;
+        liveCashedOutRef.current = null;
         setLiveBusy(false);
 
         if (survived) {
-          const mult = calcMultiplier(count, safeCleared);
+          const mult = confirmedBps ? confirmedBps / 10_000 : calcMultiplier(count, safeCleared);
           const payout = Math.round(activeReceipt.wager * mult * 100) / 100;
           setPhase('cashed');
           setProofStatus('verified');
@@ -284,6 +299,7 @@ export function MinesGame() {
         setLiveBusy(false);
         if (!newReceipt) return;
         liveGameIdRef.current = res.gameId;
+        liveCashedOutRef.current = null;
         setMines(new Set());
         setRevealed(new Set());
         setDetonatedIndex(null);
@@ -319,6 +335,7 @@ export function MinesGame() {
     }
 
     liveGameIdRef.current = null;
+    liveCashedOutRef.current = null;
     const freshMines = generateMineSet(mineCount);
     setMines(freshMines);
     setRevealed(new Set());
@@ -594,7 +611,7 @@ export function MinesGame() {
           ) : null}
 
           {liveError ? (
-            <div className="rounded-lg bg-[#2A141A] border border-[#F2485B]/35 px-3 py-2 text-[12px] text-[#FCA5A5]">
+            <div className="rounded-lg bg-[#2A141A] border border-[#F2485B]/35 px-3 py-2 text-[12px] leading-snug text-[#FCA5A5] break-words [overflow-wrap:anywhere]">
               {liveError}
             </div>
           ) : null}

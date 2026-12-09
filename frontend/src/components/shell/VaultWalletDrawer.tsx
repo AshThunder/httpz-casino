@@ -80,6 +80,7 @@ export function VaultWalletDrawer() {
     approveOperator,
     balance,
     sepoliaBalance,
+    cusdtBalanceHandle,
     practiceBalance,
     unshieldedUsdt,
     ethBalance,
@@ -145,8 +146,10 @@ export function VaultWalletDrawer() {
   const hasEnoughGas = ethBalance >= 0.004;
   const isActionBusy = Boolean(liveBusyLabel) || sponsoringGas || operatorApproving || sessionAuthorizing;
 
+  const hasSealedCusdtHandle =
+    Boolean(cusdtBalanceHandle) && !/^0x0+$/.test(cusdtBalanceHandle);
   const step1Done = walletConnected && !wrongNetwork && hasEnoughGas;
-  const step2Done = sepoliaBalance > 0;
+  const step2Done = sepoliaBalance > 0 || (!balanceDecrypted && hasSealedCusdtHandle);
   const step3Done = operatorApproved;
   const step4Done = isInbuilt ? inbuiltBackedUp : sessionActive;
   const completedSteps = [step1Done, step2Done, step3Done, step4Done].filter(Boolean).length;

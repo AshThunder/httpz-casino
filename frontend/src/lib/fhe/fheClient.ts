@@ -234,8 +234,68 @@ export async function encryptBatchLive(
   };
 }
 
+function isUserRejectedError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const e = err as { code?: number; shortMessage?: string; message?: string };
+  if (e.code === 4001) return true;
+  const msg = `${e.shortMessage ?? ''} ${e.message ?? ''}`.toLowerCase();
+  return msg.includes('user rejected') || msg.includes('user denied') || msg.includes('rejected the request');
+}
+
+function isRetryableUserDecryptError(text: string): boolean {
+  const lower = text.toLowerCase();
+  return (
+    lower.includes('not entitled to decrypt') ||
+    lower.includes('not allowed') ||
+    lower.includes('not authorized') ||
+    lower.includes('acl grant') ||
+    lower.includes('persistallowed') ||
+    lower.includes('header not found') ||
+    lower.includes('failed to fetch') ||
+    lower.includes('http request failed') ||
+    lower.includes('timeout') ||
+    lower.includes('timed out') ||
+    lower.includes('429') ||
+    lower.includes('502') ||
+    lower.includes('503') ||
+    lower.includes('504')
+  );
+}
+
+const USER_DECRYPT_RETRY_DELAYS_MS = [1500, 2300, 3400, 5000, 6500] as const;
+
+async function decryptValuesWithReplicaRetry(
+  signer: SignerBundle,
+  requests: readonly { encryptedValue: Hex; contractAddress: Address }[],
+): Promise<Record<string, unknown>> {
+  const sdk = await getZamaSdkForSigner(signer);
+  const maxAttempts = USER_DECRYPT_RETRY_DELAYS_MS.length + 1;
+  let lastErr: unknown = null;
+
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    try {
+      return (await sdk.decryption.decryptValues([...requests])) as Record<string, unknown>;
+    } catch (err) {
+      lastErr = err;
+      if (isUserRejectedError(err)) {
+        throw new Error('Request was rejected in your wallet.');
+      }
+      const text = extractErrorText(err);
+      if (attempt < maxAttempts && isRetryableUserDecryptError(text)) {
+        const delayMs = USER_DECRYPT_RETRY_DELAYS_MS[attempt - 1];
+        await new Promise((resolve) => window.setTimeout(resolve, delayMs));
+        continue;
+      }
+      throw new Error(formatCompactWeb3Error(err, 'EIP-712 user decryption failed.'));
+    }
+  }
+
+  throw new Error(formatCompactWeb3Error(lastErr, 'EIP-712 user decryption failed.'));
+}
+
 /**
  * EIP-712 user decryption for ACL-private handles (balance, hole cards, Liar's Dice cup).
+ * Automatically retries transient stale-replica ACL read lags after a fresh transaction.
  * Zero wallet popups for inbuilt local wallets; prompts once for external browser wallets.
  */
 export async function userDecryptLive(
@@ -244,8 +304,7 @@ export async function userDecryptLive(
   contractAddress: Address,
 ): Promise<bigint | boolean | string> {
   if (!handle || handle === ZERO_HANDLE) return 0n;
-  const sdk = await getZamaSdkForSigner(signer);
-  const res = await sdk.decryption.decryptValues([
+  const res = await decryptValuesWithReplicaRetry(signer, [
     { encryptedValue: handle, contractAddress },
   ]);
   const clear = res[handle];
@@ -262,8 +321,8 @@ export async function userDecryptBatchLive(
   const nonZero = items.filter((item) => item.handle && item.handle !== ZERO_HANDLE);
   const out: Record<Hex, bigint | boolean | string> = {};
   if (nonZero.length === 0) return out;
-  const sdk = await getZamaSdkForSigner(signer);
-  const res = await sdk.decryption.decryptValues(
+  const res = await decryptValuesWithReplicaRetry(
+    signer,
     nonZero.map((item) => ({
       encryptedValue: item.handle,
       contractAddress: item.contractAddress,
@@ -529,6 +588,207 @@ export async function readEthBalance(address: Address): Promise<number> {
   return Math.round(Number(formatEther(wei)) * 100000) / 100000;
 }
 
+// ============================================================================
+// Monotonic Per-Address Nonce Manager & Reliable Local-Signer Tx Wrapper
+// (Prevents stale load-balanced RPC replicas returning old pending nonces)
+// ============================================================================
+
+const localNextNonceMap = new Map<string, number>();
+const localTxQueueMap = new Map<string, Promise<unknown>>();
+
+function enqueueAddressTx<T>(address: Address, task: () => Promise<T>): Promise<T> {
+  const key = address.toLowerCase();
+  const prev = localTxQueueMap.get(key) ?? Promise.resolve();
+  const next = prev.catch(() => undefined).then(task);
+  localTxQueueMap.set(
+    key,
+    next.catch(() => undefined),
+  );
+  return next;
+}
+
+function extractErrorText(err: unknown): string {
+  if (!err) return '';
+  if (typeof err === 'string') return err;
+  const e = err as { shortMessage?: string; message?: string; details?: string; cause?: unknown };
+  const parts = [e.shortMessage, e.message, e.details];
+  if (e.cause && e.cause !== err) {
+    parts.push(extractErrorText(e.cause));
+  }
+  return parts.filter(Boolean).join(' | ');
+}
+
+function parseExpectedNonce(text: string): number | null {
+  const m =
+    text.match(/next nonce\s+(\d+)/i) ||
+    text.match(/expected(?: nonce)?\s+(\d+)/i) ||
+    text.match(/state:\s*(\d+)/i);
+  if (!m) return null;
+  const parsed = Number.parseInt(m[1], 10);
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
+}
+
+function isNonceTooLowError(text: string): boolean {
+  const lower = text.toLowerCase();
+  return (
+    lower.includes('nonce too low') ||
+    lower.includes('nonce has already been used') ||
+    lower.includes('already known') ||
+    lower.includes('replacement transaction underpriced')
+  );
+}
+
+export function formatCompactWeb3Error(err: unknown, fallback = 'Transaction failed.'): string {
+  if (!err) return fallback;
+  if (typeof err === 'string') return err.length > 220 ? `${err.slice(0, 217)}...` : err;
+  const e = err as { code?: number; shortMessage?: string; message?: string };
+  if (e.code === 4001) return 'Request was rejected in your wallet.';
+  const raw = (e.shortMessage || e.message || fallback)
+    .split(/Request Arguments:|Contract Call:|Raw Call Arguments:/i)[0]
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (raw.toLowerCase().includes('user rejected') || raw.toLowerCase().includes('denied')) {
+    return 'Request was rejected in your wallet.';
+  }
+  if (!raw) return fallback;
+  return raw.length > 210 ? `${raw.slice(0, 207)}...` : raw;
+}
+
+function isTransientReplicaLagError(text: string): boolean {
+  const lower = text.toLowerCase();
+  return (
+    lower.includes('insufficient funds for gas') ||
+    lower.includes('erc20insufficientbalance') ||
+    lower.includes('erc20insufficientallowance') ||
+    lower.includes('transfer amount exceeds balance') ||
+    lower.includes('transfer amount exceeds allowance') ||
+    lower.includes('is not an operator') ||
+    lower.includes('unauthorized') ||
+    lower.includes('header not found') ||
+    lower.includes('gamenotsettled') ||
+    lower.includes('0x6bced9d3') ||
+    lower.includes('roundnotfound') ||
+    lower.includes('gamenotfound') ||
+    lower.includes('matchnotfound') ||
+    lower.includes('tablenotfound') ||
+    lower.includes('gamenotactive') ||
+    lower.includes('gamenotplaying') ||
+    lower.includes('invalidmatchstate') ||
+    lower.includes('invalidstreet') ||
+    lower.includes('notyourturn') ||
+    lower.includes('notgameplayer')
+  );
+}
+
+async function resolveNextLocalNonce(address: Address, forceBumpFrom?: number): Promise<number> {
+  const client = getSepoliaPublicClient();
+  const key = address.toLowerCase();
+  const [latest, pending] = await Promise.all([
+    client.getTransactionCount({ address, blockTag: 'latest' }).catch(() => 0),
+    client.getTransactionCount({ address, blockTag: 'pending' }).catch(() => 0),
+  ]);
+  const cached = localNextNonceMap.get(key) ?? 0;
+  const next = Math.max(latest, pending, cached, forceBumpFrom ?? 0);
+  localNextNonceMap.set(key, next);
+  return next;
+}
+
+export async function writeContractAndWaitReliable(
+  signer: SignerBundle,
+  params: {
+    address: Address;
+    abi: Abi;
+    functionName: string;
+    args?: readonly unknown[];
+    retryOnReplicaLag?: boolean;
+    timeoutMs?: number;
+  },
+): Promise<{ hash: Hex; receipt: TransactionReceipt }> {
+  const client = getSepoliaPublicClient();
+  const timeout = params.timeoutMs ?? 90_000;
+
+  // External wallets (MetaMask / EIP-6963) manage their own nonce queue
+  if (!signer.isLocal) {
+    const hash = await signer.walletClient.writeContract({
+      account: signer.account,
+      chain: sepolia,
+      address: params.address,
+      abi: params.abi,
+      functionName: params.functionName,
+      args: params.args ?? [],
+    });
+    const receipt = await client.waitForTransactionReceipt({
+      hash,
+      timeout,
+      pollingInterval: 1_500,
+    });
+    if (receipt.status === 'reverted') {
+      throw new Error(`Transaction ${params.functionName} reverted on Sepolia (${hash.slice(0, 10)}...).`);
+    }
+    return { hash, receipt };
+  }
+
+  return enqueueAddressTx(signer.address, async () => {
+    const key = signer.address.toLowerCase();
+    const maxAttempts = 5;
+    let lastErr: unknown;
+    let forcedFloor: number | undefined;
+
+    for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+      const nonce = await resolveNextLocalNonce(signer.address, forcedFloor);
+      try {
+        const hash = await signer.walletClient.writeContract({
+          account: signer.account,
+          chain: sepolia,
+          address: params.address,
+          abi: params.abi,
+          functionName: params.functionName,
+          args: params.args ?? [],
+          nonce,
+        });
+
+        // Reserve next nonce immediately on successful broadcast
+        const prevCached = localNextNonceMap.get(key) ?? 0;
+        if (nonce + 1 > prevCached) {
+          localNextNonceMap.set(key, nonce + 1);
+        }
+
+        const receipt = await client.waitForTransactionReceipt({
+          hash,
+          timeout,
+          pollingInterval: 1_500,
+        });
+        if (receipt.status === 'reverted') {
+          throw new Error(
+            `Transaction ${params.functionName} reverted on Sepolia (${hash.slice(0, 10)}...).`,
+          );
+        }
+        return { hash, receipt };
+      } catch (err) {
+        lastErr = err;
+        const text = extractErrorText(err);
+
+        if (isNonceTooLowError(text) && attempt < maxAttempts) {
+          const expected = parseExpectedNonce(text);
+          forcedFloor = expected !== null ? Math.max(expected, nonce + 1) : nonce + 1;
+          localNextNonceMap.set(key, forcedFloor);
+          await new Promise((resolve) => setTimeout(resolve, 650));
+          continue;
+        }
+
+        if (params.retryOnReplicaLag && isTransientReplicaLagError(text) && attempt < maxAttempts) {
+          await new Promise((resolve) => setTimeout(resolve, 1_600 * attempt));
+          continue;
+        }
+
+        throw new Error(formatCompactWeb3Error(err, `Failed to execute ${params.functionName}.`));
+      }
+    }
+
+    throw new Error(formatCompactWeb3Error(lastErr, `Failed to send ${params.functionName}.`));
+  });
+}
+
 export async function mintAndWrapCusdtLive(
   ownerSigner: SignerBundle,
   amountCusdt: number,
@@ -539,55 +799,59 @@ export async function mintAndWrapCusdtLive(
   if (units <= 0n) throw new Error('Amount must be greater than 0.');
 
   onStep?.(`1/3 Minting ${amountCusdt.toLocaleString('en-US')} USDTMock on Sepolia...`);
-  const mintHash = await ownerSigner.walletClient.writeContract({
-    account: ownerSigner.account,
-    chain: sepolia,
+  await writeContractAndWaitReliable(ownerSigner, {
     address: LIVE_ADDRESSES.usdtMock,
     abi: UNDERLYING_ERC20_ABI,
     functionName: 'mint',
     args: [ownerSigner.address, units],
+    retryOnReplicaLag: true,
   });
-  await client.waitForTransactionReceipt({ hash: mintHash, timeout: 90_000 });
 
-  const allowance = (await client.readContract({
-    address: LIVE_ADDRESSES.usdtMock,
-    abi: UNDERLYING_ERC20_ABI,
-    functionName: 'allowance',
-    args: [ownerSigner.address, LIVE_ADDRESSES.cUSDT],
-  })) as bigint;
+  const allowance = (await client
+    .readContract({
+      address: LIVE_ADDRESSES.usdtMock,
+      abi: UNDERLYING_ERC20_ABI,
+      functionName: 'allowance',
+      args: [ownerSigner.address, LIVE_ADDRESSES.cUSDT],
+    })
+    .catch(() => 0n)) as bigint;
 
   if (allowance < units) {
     onStep?.('2/3 Approving Official Zama cUSDT wrapper...');
-    const approveHash = await ownerSigner.walletClient.writeContract({
-      account: ownerSigner.account,
-      chain: sepolia,
+    await writeContractAndWaitReliable(ownerSigner, {
       address: LIVE_ADDRESSES.usdtMock,
       abi: UNDERLYING_ERC20_ABI,
       functionName: 'approve',
       args: [LIVE_ADDRESSES.cUSDT, maxUint256],
+      retryOnReplicaLag: true,
     });
-    await client.waitForTransactionReceipt({ hash: approveHash, timeout: 90_000 });
   }
 
   onStep?.(`3/3 Shielding ${amountCusdt.toLocaleString('en-US')} USDT → cUSDT (ERC-7984)...`);
-  const wrapHash = await ownerSigner.walletClient.writeContract({
-    account: ownerSigner.account,
-    chain: sepolia,
+  const { hash: wrapHash } = await writeContractAndWaitReliable(ownerSigner, {
     address: LIVE_ADDRESSES.cUSDT,
     abi: CONFIDENTIAL_CHIP_ABI,
     functionName: 'wrap',
     args: [ownerSigner.address, units],
+    retryOnReplicaLag: true,
   });
-  await client.waitForTransactionReceipt({ hash: wrapHash, timeout: 90_000 });
 
-  const balanceHandle = (await client
-    .readContract({
-      address: LIVE_ADDRESSES.cUSDT,
-      abi: CONFIDENTIAL_CHIP_ABI,
-      functionName: 'confidentialBalanceOf',
-      args: [ownerSigner.address],
-    })
-    .catch(() => ZERO_HANDLE)) as Hex;
+  let balanceHandle: Hex = ZERO_HANDLE;
+  for (let i = 0; i < 4; i += 1) {
+    const h = (await client
+      .readContract({
+        address: LIVE_ADDRESSES.cUSDT,
+        abi: CONFIDENTIAL_CHIP_ABI,
+        functionName: 'confidentialBalanceOf',
+        args: [ownerSigner.address],
+      })
+      .catch(() => ZERO_HANDLE)) as Hex;
+    if (h && h !== ZERO_HANDLE) {
+      balanceHandle = h;
+      break;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 1_100));
+  }
 
   return { wrapTxHash: wrapHash, balanceHandle };
 }
@@ -601,36 +865,34 @@ export async function wrapExistingUsdtLive(
   const units = toCusdtUnits(amountUsdt);
   if (units <= 0n) throw new Error('Amount must be greater than 0.');
 
-  const allowance = (await client.readContract({
-    address: LIVE_ADDRESSES.usdtMock,
-    abi: UNDERLYING_ERC20_ABI,
-    functionName: 'allowance',
-    args: [ownerSigner.address, LIVE_ADDRESSES.cUSDT],
-  })) as bigint;
+  const allowance = (await client
+    .readContract({
+      address: LIVE_ADDRESSES.usdtMock,
+      abi: UNDERLYING_ERC20_ABI,
+      functionName: 'allowance',
+      args: [ownerSigner.address, LIVE_ADDRESSES.cUSDT],
+    })
+    .catch(() => 0n)) as bigint;
 
   if (allowance < units) {
     onStep?.('1/2 Approving Zama cUSDT wrapper...');
-    const approveHash = await ownerSigner.walletClient.writeContract({
-      account: ownerSigner.account,
-      chain: sepolia,
+    await writeContractAndWaitReliable(ownerSigner, {
       address: LIVE_ADDRESSES.usdtMock,
       abi: UNDERLYING_ERC20_ABI,
       functionName: 'approve',
       args: [LIVE_ADDRESSES.cUSDT, maxUint256],
+      retryOnReplicaLag: true,
     });
-    await client.waitForTransactionReceipt({ hash: approveHash, timeout: 90_000 });
   }
 
   onStep?.('Shielding public USDT → encrypted cUSDT...');
-  const wrapHash = await ownerSigner.walletClient.writeContract({
-    account: ownerSigner.account,
-    chain: sepolia,
+  const { hash: wrapHash } = await writeContractAndWaitReliable(ownerSigner, {
     address: LIVE_ADDRESSES.cUSDT,
     abi: CONFIDENTIAL_CHIP_ABI,
     functionName: 'wrap',
     args: [ownerSigner.address, units],
+    retryOnReplicaLag: true,
   });
-  await client.waitForTransactionReceipt({ hash: wrapHash, timeout: 90_000 });
 
   const balanceHandle = (await client
     .readContract({
@@ -649,7 +911,6 @@ export async function unwrapCusdtLive(
   amountCusdt: number,
   onStep?: (label: string) => void,
 ): Promise<{ unwrapTxHash: Hex; encryptedHandle: Hex }> {
-  const client = getSepoliaPublicClient();
   const units = toCusdtUnits(amountCusdt);
   if (units <= 0n) throw new Error('Amount must be greater than 0.');
 
@@ -659,15 +920,13 @@ export async function unwrapCusdtLive(
   ]);
 
   onStep?.('2/2 Submitting ERC-7984 unwrap on Sepolia...');
-  const unwrapHash = await ownerSigner.walletClient.writeContract({
-    account: ownerSigner.account,
-    chain: sepolia,
+  const { hash: unwrapHash } = await writeContractAndWaitReliable(ownerSigner, {
     address: LIVE_ADDRESSES.cUSDT,
     abi: CONFIDENTIAL_CHIP_ABI,
     functionName: 'unwrap',
     args: [ownerSigner.address, ownerSigner.address, handles[0], inputProof],
+    retryOnReplicaLag: true,
   });
-  await client.waitForTransactionReceipt({ hash: unwrapHash, timeout: 90_000 });
 
   return { unwrapTxHash: unwrapHash, encryptedHandle: handles[0] };
 }
@@ -677,24 +936,24 @@ export async function approveVaultOperatorLive(
   days = 30,
 ): Promise<Hex | null> {
   const client = getSepoliaPublicClient();
-  const already = (await client.readContract({
-    address: LIVE_ADDRESSES.cUSDT,
-    abi: CONFIDENTIAL_CHIP_ABI,
-    functionName: 'isOperator',
-    args: [ownerSigner.address, LIVE_ADDRESSES.casinoVault],
-  })) as boolean;
+  const already = (await client
+    .readContract({
+      address: LIVE_ADDRESSES.cUSDT,
+      abi: CONFIDENTIAL_CHIP_ABI,
+      functionName: 'isOperator',
+      args: [ownerSigner.address, LIVE_ADDRESSES.casinoVault],
+    })
+    .catch(() => false)) as boolean;
   if (already) return null;
 
   const until = Math.floor(Date.now() / 1000) + days * 24 * 60 * 60;
-  const txHash = await ownerSigner.walletClient.writeContract({
-    account: ownerSigner.account,
-    chain: sepolia,
+  const { hash: txHash } = await writeContractAndWaitReliable(ownerSigner, {
     address: LIVE_ADDRESSES.cUSDT,
     abi: CONFIDENTIAL_CHIP_ABI,
     functionName: 'setOperator',
     args: [LIVE_ADDRESSES.casinoVault, until],
+    retryOnReplicaLag: true,
   });
-  await client.waitForTransactionReceipt({ hash: txHash, timeout: 90_000 });
   return txHash;
 }
 
@@ -703,16 +962,13 @@ export async function registerSessionKeyLive(
   sessionAddress: Address,
   expiryUnixSec: number,
 ): Promise<Hex> {
-  const client = getSepoliaPublicClient();
-  const hash = await ownerSigner.walletClient.writeContract({
-    account: ownerSigner.account,
-    chain: sepolia,
+  const { hash } = await writeContractAndWaitReliable(ownerSigner, {
     address: LIVE_ADDRESSES.casinoVault,
     abi: CASINO_VAULT_ABI,
     functionName: 'registerSessionKey',
     args: [sessionAddress, expiryUnixSec],
+    retryOnReplicaLag: true,
   });
-  await client.waitForTransactionReceipt({ hash, timeout: 90_000 });
   return hash;
 }
 
@@ -720,16 +976,13 @@ export async function revokeSessionKeyLive(
   ownerSigner: SignerBundle,
   sessionAddress: Address,
 ): Promise<Hex> {
-  const client = getSepoliaPublicClient();
-  const hash = await ownerSigner.walletClient.writeContract({
-    account: ownerSigner.account,
-    chain: sepolia,
+  const { hash } = await writeContractAndWaitReliable(ownerSigner, {
     address: LIVE_ADDRESSES.casinoVault,
     abi: CASINO_VAULT_ABI,
     functionName: 'revokeSessionKey',
     args: [sessionAddress],
+    retryOnReplicaLag: true,
   });
-  await client.waitForTransactionReceipt({ hash, timeout: 90_000 });
   return hash;
 }
 
@@ -745,16 +998,38 @@ export async function sweepSessionEthLive(
     return { txHash: null, sweptEth: 0 };
   }
   const value = balanceWei - feeReserve;
-  const txHash = await sessionSigner.walletClient.sendTransaction({
-    account: sessionSigner.account,
-    chain: sepolia,
-    to: recipient,
-    value,
-    gas: 21_000n,
+  return enqueueAddressTx(sessionSigner.address, async () => {
+    const key = sessionSigner.address.toLowerCase();
+    let forcedFloor: number | undefined;
+    for (let attempt = 1; attempt <= 4; attempt += 1) {
+      const nonce = await resolveNextLocalNonce(sessionSigner.address, forcedFloor);
+      try {
+        const txHash = await sessionSigner.walletClient.sendTransaction({
+          account: sessionSigner.account,
+          chain: sepolia,
+          to: recipient,
+          value,
+          gas: 21_000n,
+          nonce,
+        });
+        localNextNonceMap.set(key, Math.max(localNextNonceMap.get(key) ?? 0, nonce + 1));
+        await client.waitForTransactionReceipt({ hash: txHash, timeout: 60_000 });
+        return {
+          txHash,
+          sweptEth: Math.round(Number(formatEther(value)) * 100000) / 100000,
+        };
+      } catch (err) {
+        const text = extractErrorText(err);
+        if (isNonceTooLowError(text) && attempt < 4) {
+          const expected = parseExpectedNonce(text);
+          forcedFloor = expected !== null ? Math.max(expected, nonce + 1) : nonce + 1;
+          localNextNonceMap.set(key, forcedFloor);
+          await new Promise((resolve) => setTimeout(resolve, 650));
+          continue;
+        }
+        throw err;
+      }
+    }
+    return { txHash: null, sweptEth: 0 };
   });
-  await client.waitForTransactionReceipt({ hash: txHash, timeout: 60_000 });
-  return {
-    txHash,
-    sweptEth: Math.round(Number(formatEther(value)) * 100000) / 100000,
-  };
 }

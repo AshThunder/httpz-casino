@@ -64,6 +64,8 @@ export function GameStageFrame({
     switchToSepolia,
     operatorApproved,
     sepoliaBalance,
+    cusdtBalanceHandle,
+    balanceDecrypted,
     sessionEthBalance,
     walletMode,
     sessionActive,
@@ -80,7 +82,10 @@ export function GameStageFrame({
   const isInbuiltLive = isSepoliaActive && walletKind === 'inbuilt';
   const isSessionLive = isSepoliaActive && walletKind === 'external' && walletMode === 'session' && sessionActive;
   const isSessionGasLow = isSessionLive && sessionEthBalance < 0.0025;
-  const setupIncomplete = isSepoliaActive && !wrongNetwork && (sepoliaBalance <= 0 || !operatorApproved);
+  const hasSealedCusdtHandle =
+    Boolean(cusdtBalanceHandle) && !/^0x0+$/.test(cusdtBalanceHandle);
+  const hasCusdtFunded = sepoliaBalance > 0 || (!balanceDecrypted && hasSealedCusdtHandle);
+  const setupIncomplete = isSepoliaActive && !wrongNetwork && (!hasCusdtFunded || !operatorApproved);
 
   // Track latest liveTape entry ID so initial mount or returning to a game never replays old outcomes
   const lastSeenTapeIdRef = useRef<string | null>(liveTape[0]?.id ?? null);

@@ -35,6 +35,7 @@ export function TopUtilityBar() {
     switchToSepolia,
     operatorApproved,
     sepoliaBalance,
+    cusdtBalanceHandle,
     walletMode,
     sessionActive,
     sessionAddress,
@@ -74,7 +75,10 @@ export function TopUtilityBar() {
   const isInbuilt = walletConnected && walletKind === 'inbuilt';
   const isSessionLive = walletConnected && walletKind === 'external' && walletMode === 'session' && sessionActive;
   const shortSessionPrefix = sessionAddress ? sessionAddress.slice(0, 6) : '';
-  const setupIncomplete = isSepoliaActive && !wrongNetwork && (sepoliaBalance <= 0 || !operatorApproved);
+  const hasSealedCusdtHandle =
+    Boolean(cusdtBalanceHandle) && !/^0x0+$/.test(cusdtBalanceHandle);
+  const hasCusdtFunded = sepoliaBalance > 0 || (!balanceDecrypted && hasSealedCusdtHandle);
+  const setupIncomplete = isSepoliaActive && !wrongNetwork && (!hasCusdtFunded || !operatorApproved);
 
   const accountChipTitle = wrongNetwork
     ? 'Wrong network connected. Click to switch to Sepolia.'

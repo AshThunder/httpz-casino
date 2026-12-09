@@ -61,6 +61,7 @@ import {
   userDecryptLive,
   waitForClientGasBalance,
   wrapExistingUsdtLive,
+  writeContractAndWaitReliable,
   type FheInputSpec,
   type PublicDecryptOutput,
   type SignerBundle,
@@ -2092,22 +2093,13 @@ export function CasinoProvider({ children }: { children: ReactNode }) {
       if (!actor) throw new Error('Connect a wallet to send Sepolia transactions.');
 
       await ensureSponsoredGasFor(actor, actor.address, onStatus);
-      const hash = await actor.walletClient.writeContract({
-        account: actor.account,
-        chain: sepolia,
+      const { hash } = await writeContractAndWaitReliable(actor, {
         address: LIVE_ADDRESSES.games[gameId],
         abi: GAME_ABI_MAP[gameId],
         functionName,
         args,
+        retryOnReplicaLag: true,
       });
-
-      const receipt = await getSepoliaPublicClient().waitForTransactionReceipt({
-        hash,
-        timeout: 90_000,
-      });
-      if (receipt.status === 'reverted') {
-        throw new Error(`${GAMES_BY_ID[gameId].contractName}.${functionName} reverted on Sepolia.`);
-      }
 
       // Refresh signer ETH balance quietly in background
       void getSepoliaPublicClient()
@@ -2133,13 +2125,35 @@ export function CasinoProvider({ children }: { children: ReactNode }) {
       functionName: string,
       args: readonly unknown[] = [],
     ): Promise<T> => {
-      const result = await getSepoliaPublicClient().readContract({
-        address: LIVE_ADDRESSES.games[gameId],
-        abi: GAME_ABI_MAP[gameId],
-        functionName,
-        args,
-      });
-      return result as T;
+      const client = getSepoliaPublicClient();
+      const maxAttempts = 4;
+      let lastErr: unknown = null;
+      for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+        try {
+          const result = await client.readContract({
+            address: LIVE_ADDRESSES.games[gameId],
+            abi: GAME_ABI_MAP[gameId],
+            functionName,
+            args,
+          });
+          return result as T;
+        } catch (err) {
+          lastErr = err;
+          const lower = (err instanceof Error ? err.message : String(err)).toLowerCase();
+          const retryable =
+            lower.includes('notfound') ||
+            lower.includes('gamenotsettled') ||
+            lower.includes('header not found') ||
+            lower.includes('http request failed') ||
+            lower.includes('timeout');
+          if (attempt < maxAttempts && retryable) {
+            await new Promise((resolve) => setTimeout(resolve, 1_300 * attempt));
+            continue;
+          }
+          throw err;
+        }
+      }
+      throw lastErr;
     },
     [],
   );
@@ -2318,9 +2332,29 @@ export function CasinoProvider({ children }: { children: ReactNode }) {
 
       setXrayFeed((prev) => {
         const next = [...prev];
-        const pendingIndex = next.findIndex(
-          (entry) => entry.gameId === gameId && entry.status !== 'verified',
-        );
+        const targetRoundId = normalizedDetails[0]?.roundId;
+        const targetHandle = normalizedDetails[0]?.handle;
+        let pendingIndex = targetRoundId
+          ? next.findIndex(
+              (entry) =>
+                entry.gameId === gameId &&
+                entry.status !== 'verified' &&
+                entry.roundId === targetRoundId,
+            )
+          : -1;
+        if (pendingIndex < 0 && targetHandle) {
+          pendingIndex = next.findIndex(
+            (entry) =>
+              entry.gameId === gameId &&
+              entry.status !== 'verified' &&
+              entry.handle.toLowerCase() === targetHandle.toLowerCase(),
+          );
+        }
+        if (pendingIndex < 0) {
+          pendingIndex = next.findIndex(
+            (entry) => entry.gameId === gameId && entry.status !== 'verified',
+          );
+        }
 
         const defaultDecrypted =
           normalizedDetails[0]?.decryptedValue ??
@@ -2345,16 +2379,25 @@ export function CasinoProvider({ children }: { children: ReactNode }) {
             txHash,
           };
 
-          for (let j = 0; j < next.length; j += 1) {
-            if (j !== pendingIndex && next[j].gameId === gameId && next[j].status !== 'verified') {
-              next[j] = {
-                ...next[j],
-                decryptedValue: defaultDecrypted,
-                proofSignature: proofSig,
-                status: 'verified',
-                timestamp,
-                txHash,
-              };
+          // Only sweep additional secondary leg entries in Practice mode (e.g. Blackjack Double / TCP Play).
+          // Never overwrite an older orphaned live Sepolia round's unverified handle with another round's proof.
+          if (existing.network !== 'sepolia') {
+            for (let j = 0; j < next.length; j += 1) {
+              if (
+                j !== pendingIndex &&
+                next[j].gameId === gameId &&
+                next[j].network !== 'sepolia' &&
+                next[j].status !== 'verified'
+              ) {
+                next[j] = {
+                  ...next[j],
+                  decryptedValue: defaultDecrypted,
+                  proofSignature: proofSig,
+                  status: 'verified',
+                  timestamp,
+                  txHash,
+                };
+              }
             }
           }
 

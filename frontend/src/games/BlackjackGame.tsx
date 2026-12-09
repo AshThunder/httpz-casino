@@ -122,6 +122,7 @@ export function BlackjackGame() {
   const shoeRef = useRef<PlayingCard[]>(shuffleDeck(createDeck(6)));
   const timersRef = useRef<number[]>([]);
   const liveGameIdRef = useRef<bigint | null>(null);
+  const liveStoodGameIdRef = useRef<bigint | null>(null);
   const liveRoundIdRef = useRef<string | undefined>(undefined);
   const mountedRef = useRef<boolean>(true);
 
@@ -279,10 +280,21 @@ export function BlackjackGame() {
       setProofStatus('decrypting');
       setProofLabel('Standing & resolving dealer hole card via Zama KMS...');
       try {
-        const rev = await liveBlackjackStandAndReveal(casino, gameId, (msg) => {
-          if (!mountedRef.current) return;
-          setProofLabel(msg);
-        });
+        const skipStand = liveStoodGameIdRef.current === gameId;
+        const rev = await liveBlackjackStandAndReveal(
+          casino,
+          gameId,
+          (msg) => {
+            if (!mountedRef.current) return;
+            setProofLabel(msg);
+          },
+          {
+            skipStand,
+            onStandConfirmed: () => {
+              liveStoodGameIdRef.current = gameId;
+            },
+          },
+        );
         if (!mountedRef.current) return;
 
         const holeCard: PlayingCard = {
@@ -334,6 +346,7 @@ export function BlackjackGame() {
 
         const rId = liveRoundIdRef.current;
         liveGameIdRef.current = null;
+        liveStoodGameIdRef.current = null;
         liveRoundIdRef.current = undefined;
         setLiveBusy(false);
         setPhase('settled');
@@ -425,6 +438,7 @@ export function BlackjackGame() {
           suit: 'spades',
         };
         liveGameIdRef.current = res.gameId;
+        liveStoodGameIdRef.current = null;
         liveRoundIdRef.current = receipt.roundId;
         setActiveHandle(res.holeHandle);
         setActiveStake(receipt.wager);
@@ -849,7 +863,7 @@ export function BlackjackGame() {
             )}
 
             {liveError ? (
-              <div className="rounded-lg bg-[#2A141A] border border-[#F2485B]/35 px-3 py-2 text-[12px] text-[#FCA5A5]">
+              <div className="rounded-lg bg-[#2A141A] border border-[#F2485B]/35 px-3 py-2 text-[12px] leading-snug text-[#FCA5A5] break-words [overflow-wrap:anywhere]">
                 {liveError}
               </div>
             ) : null}
