@@ -702,6 +702,7 @@ export async function writeContractAndWaitReliable(
     args?: readonly unknown[];
     retryOnReplicaLag?: boolean;
     timeoutMs?: number;
+    onTxHash?: (hash: Hex) => void;
   },
 ): Promise<{ hash: Hex; receipt: TransactionReceipt }> {
   const client = getSepoliaPublicClient();
@@ -717,6 +718,7 @@ export async function writeContractAndWaitReliable(
       functionName: params.functionName,
       args: params.args ?? [],
     });
+    params.onTxHash?.(hash);
     const receipt = await client.waitForTransactionReceipt({
       hash,
       timeout,
@@ -752,6 +754,7 @@ export async function writeContractAndWaitReliable(
         if (nonce + 1 > prevCached) {
           localNextNonceMap.set(key, nonce + 1);
         }
+        params.onTxHash?.(hash);
 
         const receipt = await client.waitForTransactionReceipt({
           hash,

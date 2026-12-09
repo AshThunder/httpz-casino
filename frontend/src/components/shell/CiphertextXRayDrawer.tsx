@@ -1,12 +1,26 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Check, Copy, ExternalLink, ScanEye, X } from 'lucide-react';
+import {
+  AlertCircle,
+  Check,
+  Copy,
+  ExternalLink,
+  Loader2,
+  ScanEye,
+  X,
+} from 'lucide-react';
 import { GAMES } from '@/data/games';
+import {
+  formatDurationCompact,
+  useActiveFheRun,
+  useRecentFheRuns,
+} from '@/lib/fhe/fheTelemetry';
 import {
   SEPOLIA_CONTRACTS,
   truncateHex,
   useCasino,
   type XRaySourceId,
 } from '@/store/casinoStore';
+import { FhePhaseBadge } from './FheLivePipelineCard';
 
 function formatRelativeTime(timestamp: number): string {
   const diffSec = Math.max(0, Math.floor((Date.now() - timestamp) / 1000));
@@ -27,6 +41,20 @@ export function CiphertextXRayDrawer() {
   } = useCasino();
 
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const activeFheRun = useActiveFheRun();
+  const recentFheRuns = useRecentFheRuns();
+
+  const spotlightRun = useMemo(() => {
+    if (
+      activeFheRun &&
+      (xrayFilterGameId === 'all' || activeFheRun.gameId === xrayFilterGameId)
+    ) {
+      return activeFheRun;
+    }
+    if (xrayFilterGameId === 'vault') return null;
+    if (xrayFilterGameId === 'all') return recentFheRuns[0] ?? null;
+    return recentFheRuns.find((r) => r.gameId === xrayFilterGameId) ?? null;
+  }, [activeFheRun, recentFheRuns, xrayFilterGameId]);
 
   useEffect(() => {
     if (!xrayDrawerOpen) return;
@@ -190,6 +218,137 @@ export function CiphertextXRayDrawer() {
 
         {/* Feed Body */}
         <div className="flex-1 overflow-y-auto px-4 sm:px-5 py-4 pb-[calc(1.25rem+env(safe-area-inset-bottom))] space-y-3">
+          {/* Live / Most Recent Cryptographic Pipeline Execution Trace */}
+          {spotlightRun ? (
+            <section
+              aria-label="Live FHEVM cryptographic execution trace"
+              className={[
+                'relative overflow-hidden rounded-lg border p-3.5 space-y-2.5',
+                spotlightRun.status === 'working'
+                  ? 'border-[#E6B23C]/45 bg-[#141926]'
+                  : spotlightRun.status === 'error'
+                    ? 'border-[#F2485B]/40 bg-[#1B1217]'
+                    : 'border-[#34D399]/30 bg-[#10171E]',
+              ].join(' ')}
+            >
+              {spotlightRun.status === 'working' ? (
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-x-0 top-0 h-[2px] overflow-hidden bg-[#E6B23C]/15"
+                >
+                  <div className="fhe-scanline h-full w-2/5 bg-gradient-to-r from-transparent via-[#E6B23C] to-transparent" />
+                </div>
+              ) : null}
+
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex min-w-0 items-center gap-2">
+                  <FhePhaseBadge
+                    tone={
+                      spotlightRun.status === 'working'
+                        ? 'working'
+                        : spotlightRun.status === 'error'
+                          ? 'error'
+                          : spotlightRun.mode === 'zero-reveal'
+                            ? 'zero-reveal'
+                            : spotlightRun.status === 'verified'
+                              ? 'verified'
+                              : 'sealed'
+                    }
+                    text={
+                      spotlightRun.status === 'working'
+                        ? 'LIVE TRACE'
+                        : spotlightRun.mode === 'zero-reveal'
+                          ? 'ZERO-REVEAL'
+                          : spotlightRun.status === 'verified'
+                            ? 'KMS VERIFIED'
+                            : spotlightRun.status === 'error'
+                              ? 'TX FAILED'
+                              : 'ACL SEALED'
+                    }
+                    compact
+                  />
+                  <span className="truncate font-display text-[13.5px] font-semibold text-[#F4F5F7]">
+                    {spotlightRun.gameName}
+                  </span>
+                </div>
+                <span className="shrink-0 font-mono-num text-[11.5px] font-semibold text-[#C8CFDC]">
+                  {spotlightRun.finishedAt
+                    ? formatDurationCompact(spotlightRun.finishedAt - spotlightRun.startedAt)
+                    : 'Running...'}
+                </span>
+              </div>
+
+              <p className="font-mono text-[12px] leading-snug text-[#E2E7F0] break-words [overflow-wrap:anywhere]">
+                {spotlightRun.message}
+              </p>
+
+              <ol className="space-y-1.5 rounded-md bg-[#0B0E14]/80 border border-white/[0.06] px-3 py-2">
+                {spotlightRun.steps.map((step) => (
+                  <li
+                    key={step.id}
+                    className="flex items-center justify-between gap-2 text-[11.5px]"
+                  >
+                    <div className="flex min-w-0 items-center gap-2">
+                      {step.state === 'active' ? (
+                        <Loader2
+                          strokeWidth={2.2}
+                          className="h-3.5 w-3.5 shrink-0 animate-spin text-[#E6B23C]"
+                        />
+                      ) : step.state === 'done' ? (
+                        <Check strokeWidth={2.4} className="h-3.5 w-3.5 shrink-0 text-[#34D399]" />
+                      ) : step.state === 'error' ? (
+                        <AlertCircle
+                          strokeWidth={2.2}
+                          className="h-3.5 w-3.5 shrink-0 text-[#F2485B]"
+                        />
+                      ) : (
+                        <span
+                          aria-hidden="true"
+                          className="mx-1 h-1.5 w-1.5 shrink-0 rounded-full bg-white/20"
+                        />
+                      )}
+                      <span
+                        className={[
+                          'font-semibold',
+                          step.state === 'active'
+                            ? 'text-[#F8D678]'
+                            : step.state === 'done'
+                              ? 'text-[#F4F5F7]'
+                              : step.state === 'error'
+                                ? 'text-[#FCA5A5]'
+                                : 'text-[#7D8596]',
+                        ].join(' ')}
+                      >
+                        {step.label}
+                      </span>
+                    </div>
+
+                    <div className="flex shrink-0 items-center gap-2 font-mono text-[11px]">
+                      {step.txHash ? (
+                        <a
+                          href={`https://sepolia.etherscan.io/tx/${step.txHash}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 text-[#E6B23C] hover:text-[#F5CC6A]"
+                        >
+                          <span>{truncateHex(step.txHash, 5, 4)}</span>
+                          <ExternalLink strokeWidth={2} className="h-3 w-3" />
+                        </a>
+                      ) : step.detail ? (
+                        <span className="max-w-[160px] truncate text-[#9BA3B4]">{step.detail}</span>
+                      ) : null}
+                      {typeof step.durationMs === 'number' && step.durationMs > 0 ? (
+                        <span className="font-mono-num text-[#7E8799] tabular-nums">
+                          {formatDurationCompact(step.durationMs)}
+                        </span>
+                      ) : null}
+                    </div>
+                  </li>
+                ))}
+              </ol>
+            </section>
+          ) : null}
+
           {filteredFeed.length === 0 ? (
             <div className="rounded-lg bg-[#12151B] border border-white/[0.07] px-5 py-10 text-center">
               <ScanEye strokeWidth={1.5} className="mx-auto h-6 w-6 text-[#7D8596]" />

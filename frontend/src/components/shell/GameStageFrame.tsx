@@ -1,8 +1,21 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { ArrowLeft, HelpCircle, ScanEye, Star } from 'lucide-react';
+import { ArrowLeft, ExternalLink, HelpCircle, ScanEye, Star } from 'lucide-react';
 import { ThreeWinBurst, type BurstVariant } from '@/components/three/ThreeWinBurst';
 import { GAMES_BY_ID, type GameId } from '@/data/games';
+import {
+  fheTelemetry,
+  formatDurationCompact,
+  useGameFheTelemetry,
+} from '@/lib/fhe/fheTelemetry';
 import { truncateHex, useCasino } from '@/store/casinoStore';
+import {
+  FheInlineStepDots,
+  FheLivePipelineCard,
+  FheMobileTelemetryStrip,
+  FhePhaseBadge,
+  deriveTelemetryMeta,
+  useLiveElapsedMs,
+} from './FheLivePipelineCard';
 import { GameIcon } from './GameIcon';
 
 export type StageProofStatus = 'idle' | 'encrypted' | 'decrypting' | 'verified';
@@ -126,7 +139,12 @@ export function GameStageFrame({
   }, [liveTape, gameId]);
 
   const latestGameXray = xrayFeed.find((entry) => entry.gameId === gameId);
-  const displayHandle = activeHandle ?? latestGameXray?.handle ?? null;
+  const liveTelemetryRun = useGameFheTelemetry(gameId);
+  const isNewLiveWorking =
+    networkMode === 'sepolia' && liveTelemetryRun?.status === 'working';
+  const displayHandle = isNewLiveWorking
+    ? (liveTelemetryRun.latestHandle ?? null)
+    : (activeHandle ?? liveTelemetryRun?.latestHandle ?? latestGameXray?.handle ?? null);
   const resolvedStatus: StageProofStatus =
     proofStatus ??
     (latestGameXray
@@ -145,12 +163,35 @@ export function GameStageFrame({
           ? 'KMS Verified'
           : game.fheSummary);
 
-  const statusDotClass =
-    resolvedStatus === 'verified'
-      ? 'bg-[#34D399]/75'
-      : resolvedStatus === 'encrypted' || resolvedStatus === 'decrypting'
-        ? 'bg-[#E6B23C]/80'
-        : 'bg-white/25';
+  // Keep game-specific status lines synced into the centralized telemetry store for X-Ray
+  useEffect(() => {
+    if (networkMode !== 'sepolia') return;
+    if (!liveTelemetryRun) return;
+    if (!proofLabel || proofLabel === game.fheSummary) return;
+    if (
+      liveTelemetryRun.status === 'working' ||
+      (liveTelemetryRun.status === 'verified' && resolvedStatus === 'verified')
+    ) {
+      fheTelemetry.setMessage(gameId, proofLabel);
+    }
+  }, [game.fheSummary, gameId, liveTelemetryRun, networkMode, proofLabel, resolvedStatus]);
+
+  const elapsedMs = useLiveElapsedMs(
+    networkMode === 'sepolia' ? liveTelemetryRun : null,
+    networkMode === 'sepolia' && liveTelemetryRun?.status === 'working',
+  );
+
+  const telemetryMeta = deriveTelemetryMeta({
+    run: liveTelemetryRun,
+    networkMode,
+    proofStatus: resolvedStatus,
+    proofLabel: resolvedProofLabel,
+    activeHandle: displayHandle,
+    game,
+    elapsedMs,
+  });
+
+  const liveRunForDisplay = networkMode === 'sepolia' ? liveTelemetryRun : null;
 
   return (
     <section
@@ -204,6 +245,14 @@ export function GameStageFrame({
           </button>
         </div>
       </div>
+
+      {/* Compact Mobile & Tablet Live FHE Telemetry Strip (< lg) */}
+      <FheMobileTelemetryStrip
+        run={liveTelemetryRun}
+        meta={telemetryMeta}
+        networkMode={networkMode}
+        onOpenXray={() => openXrayDrawer(gameId)}
+      />
 
       {/* Upper Split Pane: Mobile = Stage First + Controls Below | Desktop (lg+) = Left 320px Deck + Right Flex-1 Stage */}
       <div className="flex flex-1 flex-col lg:min-h-0 lg:flex-row lg:overflow-hidden">
@@ -259,6 +308,15 @@ export function GameStageFrame({
 
           {/* Control Deck Body: natural scroll on mobile, independent scroll on desktop */}
           <div className="p-3.5 sm:p-4 lg:flex-1 lg:overflow-y-auto">{controls}</div>
+
+          {/* Docked Live Zama FHEVM Execution Pipeline Card (lg+, right beneath CTA, zero 3D canvas overlap) */}
+          <FheLivePipelineCard
+            game={game}
+            run={liveTelemetryRun}
+            meta={telemetryMeta}
+            networkMode={networkMode}
+            onOpenXray={() => openXrayDrawer(gameId)}
+          />
 
           {/* Pinned 1-Line Active Signer Bar (with metallic top chamfer accent, no vertical left stripe) */}
           <div
@@ -414,60 +472,117 @@ export function GameStageFrame({
         </div>
       </div>
 
-      {/* Bottom Whisper-Clean FHE Proof & Fairness Bar (wraps cleanly on narrow phones, strict 40px on lg+) */}
-      <footer className="flex flex-wrap lg:flex-nowrap min-h-[40px] lg:h-[40px] shrink-0 items-center justify-between gap-x-3 gap-y-1.5 border-t border-white/[0.08] bg-[#12161E] px-3 sm:px-4 py-2 lg:py-0 text-[12px]">
-        <div className="flex items-center gap-2 min-w-0 max-w-full flex-1 font-mono text-[11px] sm:text-[11.5px] font-medium text-[#9BA3B4]">
-          <span
+      {/* Bottom Elevated FHE Telemetry & Proof Console Bar (fixed 48px on lg+, zero stage resize) */}
+      <footer
+        aria-live="polite"
+        className={[
+          'relative flex flex-wrap lg:flex-nowrap min-h-[46px] lg:h-[48px] shrink-0 items-center justify-between gap-x-3 gap-y-1.5 border-t px-3 sm:px-4 py-2 lg:py-0 text-[12px] transition-colors',
+          telemetryMeta.tone === 'working'
+            ? 'border-[#E6B23C]/50 bg-[#141926]'
+            : telemetryMeta.tone === 'verified' || telemetryMeta.tone === 'zero-reveal'
+              ? 'border-[#34D399]/35 bg-[#11171F]'
+              : telemetryMeta.tone === 'error'
+                ? 'border-[#F2485B]/45 bg-[#1B1217]'
+                : 'border-white/[0.09] bg-[#12161E]',
+        ].join(' ')}
+      >
+        {/* Top Animated Gold Scanline during active FHE cryptographic work */}
+        {telemetryMeta.isWorking ? (
+          <div
             aria-hidden="true"
-            className={['h-[5px] w-[5px] shrink-0 rounded-full', statusDotClass].join(' ')}
+            className="pointer-events-none absolute inset-x-0 top-0 h-[2px] overflow-hidden bg-[#E6B23C]/15"
+          >
+            <div className="fhe-scanline h-full w-1/3 bg-gradient-to-r from-transparent via-[#E6B23C] to-transparent" />
+          </div>
+        ) : telemetryMeta.tone === 'verified' || telemetryMeta.tone === 'zero-reveal' ? (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 top-0 h-[1.5px] bg-gradient-to-r from-transparent via-[#34D399]/60 to-transparent"
           />
-          <span className="font-semibold text-[#D6DBE6] whitespace-nowrap">{game.fheType}</span>
-          <span aria-hidden="true" className="hidden md:inline text-white/20">
-            ·
-          </span>
-          <span className="hidden md:inline text-[#8E95A5] whitespace-nowrap">
-            {game.contractName}
+        ) : null}
+
+        {/* Left Cluster: Phase Badge + High-Contrast Live Cryptographic Narration + Inline Stepper */}
+        <div className="flex items-center gap-2 sm:gap-2.5 min-w-0 max-w-full flex-1">
+          <FhePhaseBadge tone={telemetryMeta.tone} text={telemetryMeta.badgeText} />
+
+          <span
+            title={telemetryMeta.narration}
+            className={[
+              'min-w-0 flex-1 truncate font-mono text-[11.5px] sm:text-[12.5px] font-medium transition-colors',
+              telemetryMeta.tone === 'working'
+                ? 'text-[#F8FAFC]'
+                : telemetryMeta.tone === 'error'
+                  ? 'text-[#FCA5A5]'
+                  : telemetryMeta.tone === 'verified' || telemetryMeta.tone === 'zero-reveal'
+                    ? 'text-[#E5ECE9]'
+                    : 'text-[#C8D0DE]',
+            ].join(' ')}
+          >
+            {telemetryMeta.narration}
           </span>
 
-          {displayHandle ? (
-            <>
-              <span aria-hidden="true" className="hidden sm:inline text-white/20">
-                ·
-              </span>
-              <button
-                type="button"
-                onClick={() => openXrayDrawer(gameId)}
-                title="Inspect handle in Ciphertext X-Ray"
-                className="hidden sm:inline font-mono text-[11px] text-[#A2A9B8] hover:text-[#F4F5F7] transition-colors cursor-pointer whitespace-nowrap"
-              >
-                {truncateHex(displayHandle, 6, 4)}
-              </button>
-            </>
-          ) : null}
-
-          <span aria-hidden="true" className="text-white/20 shrink-0">
-            ·
-          </span>
-          <span className="truncate text-[#7D8596]">{resolvedProofLabel}</span>
+          {liveRunForDisplay ? <FheInlineStepDots steps={liveRunForDisplay.steps} /> : null}
         </div>
 
-        <div className="flex items-center gap-2.5 lg:gap-3 shrink-0">
-          <span className="hidden lg:inline font-mono-num text-[11.5px] font-semibold text-[#8E95A5] whitespace-nowrap">
-            Edge {game.houseEdge}
-          </span>
-          <span className="hidden lg:inline font-mono-num text-[11.5px] font-semibold text-[#8E95A5] whitespace-nowrap">
-            Max {game.maxPayout}
-          </span>
-          <span className="hidden xl:inline font-mono text-[11px] font-semibold uppercase tracking-wider text-[#8E95A5]">
-            {networkMode}
+        {/* Right Cluster: Elapsed Clock, Live Sepolia Tx, Ciphertext Handle, Edge/Max, Fairness X-Ray */}
+        <div className="flex items-center gap-2 lg:gap-2.5 shrink-0">
+          {telemetryMeta.elapsedMs !== null ? (
+            <span className="font-mono-num text-[11.5px] font-bold text-[#F5CC6A] tabular-nums whitespace-nowrap">
+              {formatDurationCompact(telemetryMeta.elapsedMs)}
+            </span>
+          ) : null}
+
+          {telemetryMeta.txHash ? (
+            <a
+              href={`https://sepolia.etherscan.io/tx/${telemetryMeta.txHash}`}
+              target="_blank"
+              rel="noreferrer"
+              title="Inspect live Sepolia transaction on Etherscan"
+              className="inline-flex h-7 items-center gap-1 rounded-md bg-[#1A2130] hover:bg-[#232C3F] border border-[#E6B23C]/35 px-2 font-mono text-[11px] font-semibold text-[#F5CC6A] hover:text-[#FBE29D] transition-colors whitespace-nowrap"
+            >
+              <span>tx {truncateHex(telemetryMeta.txHash, 4, 3)}</span>
+              <ExternalLink strokeWidth={2} className="h-3 w-3" />
+            </a>
+          ) : null}
+
+          {telemetryMeta.handle ? (
+            <button
+              type="button"
+              onClick={() => openXrayDrawer(gameId)}
+              title="Inspect handle in Ciphertext X-Ray"
+              className="hidden sm:inline-flex h-7 items-center rounded-md bg-[#171C26] hover:bg-[#1F2533] border border-white/[0.08] px-2 font-mono text-[11px] font-medium text-[#B8C0D0] hover:text-[#F4F5F7] transition-colors cursor-pointer whitespace-nowrap"
+            >
+              {truncateHex(telemetryMeta.handle, 5, 4)}
+            </button>
+          ) : null}
+
+          <span className="hidden 2xl:inline font-mono-num text-[11.5px] font-semibold text-[#8E95A5] whitespace-nowrap">
+            {game.fheType} · Edge {game.houseEdge}
           </span>
 
           <button
             type="button"
             onClick={() => openXrayDrawer(gameId)}
-            className="inline-flex h-7 items-center gap-1.5 rounded-md bg-[#171C26] hover:bg-[#1F2533] border border-white/[0.08] hover:border-white/[0.16] px-2.5 text-[11.5px] font-semibold text-[#E2E6EE] hover:text-[#F4F5F7] transition-colors cursor-pointer whitespace-nowrap"
+            className={[
+              'inline-flex h-7 items-center gap-1.5 rounded-md border px-2.5 text-[11.5px] font-semibold transition-colors cursor-pointer whitespace-nowrap',
+              telemetryMeta.tone === 'working'
+                ? 'bg-[#221D11] hover:bg-[#2B2415] border-[#E6B23C]/50 text-[#F8D678]'
+                : telemetryMeta.tone === 'verified' || telemetryMeta.tone === 'zero-reveal'
+                  ? 'bg-[#12241E] hover:bg-[#173028] border-[#34D399]/45 text-[#86EFAC]'
+                  : 'bg-[#171C26] hover:bg-[#1F2533] border-white/[0.1] hover:border-white/[0.18] text-[#E2E6EE] hover:text-[#F4F5F7]',
+            ].join(' ')}
           >
-            <ScanEye strokeWidth={1.75} className="h-3.5 w-3.5 text-[#8E95A5]" />
+            <ScanEye
+              strokeWidth={1.85}
+              className={[
+                'h-3.5 w-3.5',
+                telemetryMeta.tone === 'working'
+                  ? 'text-[#E6B23C]'
+                  : telemetryMeta.tone === 'verified' || telemetryMeta.tone === 'zero-reveal'
+                    ? 'text-[#34D399]'
+                    : 'text-[#9BA3B4]',
+              ].join(' ')}
+            />
             <span className="sm:hidden">X-Ray</span>
             <span className="hidden sm:inline">Fairness X-Ray</span>
           </button>

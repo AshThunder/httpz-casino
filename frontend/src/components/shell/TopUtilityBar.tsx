@@ -15,6 +15,7 @@ import {
   Wallet,
 } from 'lucide-react';
 import { isAmbienceEnabled, setAmbienceEnabled } from '@/lib/audio';
+import { useActiveFheRun } from '@/lib/fhe/fheTelemetry';
 import { OdometerNumber } from '@/components/ui/OdometerNumber';
 import { truncateHex, useCasino } from '@/store/casinoStore';
 
@@ -70,6 +71,8 @@ export function TopUtilityBar() {
     playSfx('toggle');
   }, [ambienceOn, playSfx]);
 
+  const activeFheRun = useActiveFheRun();
+  const fheComputing = Boolean(activeFheRun && activeFheRun.status === 'working');
   const sealedCount = xrayFeed.filter((item) => item.status !== 'verified').length;
   const isSepoliaActive = walletConnected && networkMode === 'sepolia';
   const isInbuilt = walletConnected && walletKind === 'inbuilt';
@@ -326,14 +329,35 @@ export function TopUtilityBar() {
         <button
           type="button"
           onClick={() => openXrayDrawer(activeGameId ?? 'all')}
-          title="Open Ciphertext X-Ray"
+          title={
+            fheComputing && activeFheRun
+              ? `Live FHEVM: ${activeFheRun.message}`
+              : 'Open Ciphertext X-Ray'
+          }
           aria-label="Open Ciphertext X-Ray"
-          className="hidden sm:flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-[#171C26] hover:bg-[#1F2533] border border-white/[0.08] hover:border-white/[0.16] px-2.5 text-[12.5px] font-semibold text-[#E2E6EE] hover:text-[#F4F5F7] transition-colors cursor-pointer whitespace-nowrap active:scale-[0.98]"
+          className={[
+            'hidden sm:flex h-9 shrink-0 items-center gap-1.5 rounded-lg border px-2.5 text-[12.5px] font-semibold transition-colors cursor-pointer whitespace-nowrap active:scale-[0.98]',
+            fheComputing
+              ? 'bg-[#211C10] hover:bg-[#2B2414] border-[#E6B23C]/55 text-[#F8D678]'
+              : 'bg-[#171C26] hover:bg-[#1F2533] border-white/[0.08] hover:border-white/[0.16] text-[#E2E6EE] hover:text-[#F4F5F7]',
+          ].join(' ')}
         >
-          <ScanEye strokeWidth={1.75} className="h-3.5 w-3.5 text-[#9BA3B4]" />
-          <span className="hidden xl:inline">X-Ray</span>
-          <span className="font-mono-num text-[12px] font-bold text-[#9BA3B4]">
-            {sealedCount > 0 ? `${sealedCount} live` : xrayFeed.length}
+          {fheComputing ? (
+            <span
+              aria-hidden="true"
+              className="h-2 w-2 rounded-full bg-[#E6B23C] animate-pulse shrink-0"
+            />
+          ) : (
+            <ScanEye strokeWidth={1.75} className="h-3.5 w-3.5 text-[#9BA3B4]" />
+          )}
+          <span className="hidden xl:inline">{fheComputing ? 'FHE Live' : 'X-Ray'}</span>
+          <span
+            className={[
+              'font-mono-num text-[12px] font-bold',
+              fheComputing ? 'text-[#E6B23C]' : 'text-[#9BA3B4]',
+            ].join(' ')}
+          >
+            {fheComputing ? '•••' : sealedCount > 0 ? `${sealedCount} live` : xrayFeed.length}
           </span>
         </button>
 

@@ -40,6 +40,7 @@ import {
   downloadWalletBackupFile,
   encryptBatchLive,
   fetchGasSponsorStatus,
+  fheTelemetry,
   fromCusdtUnits,
   getSepoliaPublicClient,
   markStoredWalletBackedUp,
@@ -2077,7 +2078,25 @@ export function CasinoProvider({ children }: { children: ReactNode }) {
     async (gameId: GameId, specs: readonly FheInputSpec[]) => {
       const actor = getActiveSigner();
       if (!actor) throw new Error('Connect a wallet to encrypt FHE inputs.');
-      return encryptBatchLive(actor, LIVE_ADDRESSES.games[gameId], specs);
+      fheTelemetry.startEncrypt(
+        gameId,
+        specs.map((s) => s.type),
+      );
+      try {
+        const res = await encryptBatchLive(actor, LIVE_ADDRESSES.games[gameId], specs);
+        const proofBytes =
+          typeof res.inputProof === 'string' && res.inputProof.startsWith('0x')
+            ? Math.max(0, Math.floor((res.inputProof.length - 2) / 2))
+            : 0;
+        fheTelemetry.finishEncrypt(gameId, proofBytes, res.handles);
+        return res;
+      } catch (err) {
+        fheTelemetry.failRun(
+          gameId,
+          err instanceof Error ? err.message : 'Local TFHE ZKPoK encryption failed.',
+        );
+        throw err;
+      }
     },
     [getActiveSigner],
   );
@@ -2092,29 +2111,42 @@ export function CasinoProvider({ children }: { children: ReactNode }) {
       const actor = getActiveSigner();
       if (!actor) throw new Error('Connect a wallet to send Sepolia transactions.');
 
-      await ensureSponsoredGasFor(actor, actor.address, onStatus);
-      const { hash } = await writeContractAndWaitReliable(actor, {
-        address: LIVE_ADDRESSES.games[gameId],
-        abi: GAME_ABI_MAP[gameId],
-        functionName,
-        args,
-        retryOnReplicaLag: true,
-      });
+      fheTelemetry.startSubmit(gameId, functionName);
+      try {
+        await ensureSponsoredGasFor(actor, actor.address, onStatus);
+        const { hash } = await writeContractAndWaitReliable(actor, {
+          address: LIVE_ADDRESSES.games[gameId],
+          abi: GAME_ABI_MAP[gameId],
+          functionName,
+          args,
+          retryOnReplicaLag: true,
+          onTxHash: (txHash) => {
+            fheTelemetry.attachTxHash(gameId, functionName, txHash);
+          },
+        });
+        fheTelemetry.finishSubmit(gameId, functionName, hash);
 
-      // Refresh signer ETH balance quietly in background
-      void getSepoliaPublicClient()
-        .getBalance({ address: actor.address })
-        .then((wei) => {
-          const eth = Math.round(Number(formatEther(wei)) * 100000) / 100000;
-          if (actor.address.toLowerCase() === ownerSignerRef.current?.address.toLowerCase()) {
-            setEthBalance(eth);
-          } else {
-            setSessionEthBalance(eth);
-          }
-        })
-        .catch(() => {});
+        // Refresh signer ETH balance quietly in background
+        void getSepoliaPublicClient()
+          .getBalance({ address: actor.address })
+          .then((wei) => {
+            const eth = Math.round(Number(formatEther(wei)) * 100000) / 100000;
+            if (actor.address.toLowerCase() === ownerSignerRef.current?.address.toLowerCase()) {
+              setEthBalance(eth);
+            } else {
+              setSessionEthBalance(eth);
+            }
+          })
+          .catch(() => {});
 
-      return hash;
+        return hash;
+      } catch (err) {
+        fheTelemetry.failRun(
+          gameId,
+          err instanceof Error ? err.message : `Sepolia ${functionName}() failed.`,
+        );
+        throw err;
+      }
     },
     [ensureSponsoredGasFor, getActiveSigner],
   );
@@ -2162,7 +2194,18 @@ export function CasinoProvider({ children }: { children: ReactNode }) {
     async (gameId: GameId, handle: Hex) => {
       const actor = getActiveSigner();
       if (!actor) throw new Error('Wallet signer unavailable for EIP-712 userDecrypt.');
-      return userDecryptLive(actor, handle, LIVE_ADDRESSES.games[gameId]);
+      fheTelemetry.startPrivateDecrypt(gameId, [handle]);
+      try {
+        const res = await userDecryptLive(actor, handle, LIVE_ADDRESSES.games[gameId]);
+        fheTelemetry.finishPrivateDecrypt(gameId);
+        return res;
+      } catch (err) {
+        fheTelemetry.failRun(
+          gameId,
+          err instanceof Error ? err.message : 'EIP-712 userDecrypt failed.',
+        );
+        throw err;
+      }
     },
     [getActiveSigner],
   );
@@ -2172,10 +2215,21 @@ export function CasinoProvider({ children }: { children: ReactNode }) {
       const actor = getActiveSigner();
       if (!actor) throw new Error('Wallet signer unavailable for EIP-712 userDecrypt.');
       const contractAddress = LIVE_ADDRESSES.games[gameId];
-      return userDecryptBatchLive(
-        actor,
-        handles.map((handle) => ({ handle, contractAddress })),
-      );
+      fheTelemetry.startPrivateDecrypt(gameId, handles);
+      try {
+        const res = await userDecryptBatchLive(
+          actor,
+          handles.map((handle) => ({ handle, contractAddress })),
+        );
+        fheTelemetry.finishPrivateDecrypt(gameId);
+        return res;
+      } catch (err) {
+        fheTelemetry.failRun(
+          gameId,
+          err instanceof Error ? err.message : 'EIP-712 batch userDecrypt failed.',
+        );
+        throw err;
+      }
     },
     [getActiveSigner],
   );
@@ -2184,9 +2238,30 @@ export function CasinoProvider({ children }: { children: ReactNode }) {
     async (handles: readonly Hex[], onAttempt?: (attempt: number, max: number) => void) => {
       const actor = getActiveSigner();
       if (!actor) throw new Error('Wallet signer unavailable for KMS publicDecrypt.');
-      return pollPublicDecryptLive(actor, handles, { onAttempt });
+      const targetGameId = fheTelemetry.getLastGameId() ?? activeGameId;
+      fheTelemetry.startPublicDecrypt(targetGameId, handles);
+      try {
+        const res = await pollPublicDecryptLive(actor, handles, {
+          onAttempt: (attempt, max) => {
+            fheTelemetry.updatePublicDecryptPoll(targetGameId, attempt, max);
+            onAttempt?.(attempt, max);
+          },
+        });
+        const sig =
+          res.decryptionProof.length > 18
+            ? `${res.decryptionProof.slice(0, 8)}...${res.decryptionProof.slice(-6)}`
+            : res.decryptionProof;
+        fheTelemetry.finishPublicDecrypt(targetGameId, sig);
+        return res;
+      } catch (err) {
+        fheTelemetry.failRun(
+          targetGameId,
+          err instanceof Error ? err.message : 'Zama KMS publicDecrypt failed.',
+        );
+        throw err;
+      }
     },
-    [getActiveSigner],
+    [activeGameId, getActiveSigner],
   );
 
   // ============================================================================

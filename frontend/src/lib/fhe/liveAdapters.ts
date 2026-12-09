@@ -1,6 +1,7 @@
 import type { Hex } from 'viem';
 import type { GameId } from '@/data/games';
 import { GAME_ABI_MAP, ZERO_HANDLE, toCusdtUnits } from './contracts';
+import { fheTelemetry } from './fheTelemetry';
 import {
   fetchReceiptAndEvent,
   type FheInputSpec,
@@ -1333,6 +1334,10 @@ export async function liveHoldemDecryptBoardSlice(
   const dec = await bridge.livePollPublicDecrypt(handles, (a, m) => {
     onStatus?.(`Decrypting ${streetLabel} board cards (${a}/${m})...`);
   });
+  fheTelemetry.finishStandaloneDecrypt(
+    'holdem',
+    `${streetLabel} community cards KMS decrypted · Hole cards stay ACL-private`,
+  );
   return handles.map((h) => asNumber(dec.clearValues[h]) % 52);
 }
 

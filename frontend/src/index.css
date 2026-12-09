@@ -241,11 +241,26 @@
   animation: backdropFadeIn 150ms ease-out forwards;
 }
 
+@keyframes fheScanlineSlide {
+  0% {
+    transform: translateX(-120%);
+  }
+  100% {
+    transform: translateX(340%);
+  }
+}
+
+.fhe-scanline {
+  animation: fheScanlineSlide 1.65s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  will-change: transform;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-drawer-in,
   .animate-drawer-left-in,
   .animate-modal-in,
-  .animate-backdrop-in {
+  .animate-backdrop-in,
+  .fhe-scanline {
     animation: none;
   }
 }
