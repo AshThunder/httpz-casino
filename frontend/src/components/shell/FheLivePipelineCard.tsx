@@ -114,9 +114,19 @@ export function deriveTelemetryMeta(params: {
     }
 
     if (liveRun.status === 'error') {
+      const failedStep = liveRun.steps.find((s) => s.state === 'error');
+      const errText = `${liveRun.errorMessage ?? ''} ${liveRun.message}`.toLowerCase();
+      const badgeText =
+        errText.includes('relayer') || errText.includes('503') || errText.includes('ring-balancer')
+          ? 'RELAYER 503'
+          : failedStep?.id === 'encrypt'
+            ? 'ENCRYPT ERR'
+            : failedStep?.id === 'decrypt'
+              ? 'KMS ERR'
+              : 'TX FAILED';
       return {
         tone: 'error',
-        badgeText: 'TX FAILED',
+        badgeText,
         stepProgressText: null,
         narration,
         isWorking: false,

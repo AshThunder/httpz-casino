@@ -2083,7 +2083,14 @@ export function CasinoProvider({ children }: { children: ReactNode }) {
         specs.map((s) => s.type),
       );
       try {
-        const res = await encryptBatchLive(actor, LIVE_ADDRESSES.games[gameId], specs);
+        const res = await encryptBatchLive(actor, LIVE_ADDRESSES.games[gameId], specs, {
+          onRetry: (attempt, max) => {
+            fheTelemetry.setMessage(
+              gameId,
+              `Zama Sepolia relayer busy (503) — retrying ZKPoK (${attempt}/${max})...`,
+            );
+          },
+        });
         const proofBytes =
           typeof res.inputProof === 'string' && res.inputProof.startsWith('0x')
             ? Math.max(0, Math.floor((res.inputProof.length - 2) / 2))

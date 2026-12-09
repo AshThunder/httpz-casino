@@ -134,7 +134,12 @@ export function clearSdkCache(address?: Address) {
   if (!address) {
     sdkCache.clear();
   } else {
-    sdkCache.delete(address.toLowerCase());
+    const prefix = `${address.toLowerCase()}:`;
+    for (const k of sdkCache.keys()) {
+      if (k.startsWith(prefix)) {
+        sdkCache.delete(k);
+      }
+    }
   }
 }
 
@@ -187,13 +192,30 @@ function normalizeClearValue(v: unknown): bigint | boolean | string {
   return String(v);
 }
 
+function isTransientRelayerError(text: string): boolean {
+  const lower = text.toLowerCase();
+  return (
+    lower.includes('status: 503') ||
+    lower.includes('status: 502') ||
+    lower.includes('status: 504') ||
+    lower.includes('status: 429') ||
+    lower.includes('ring-balancer') ||
+    lower.includes('relayer.testnet.zama') ||
+    lower.includes('failed to fetch') ||
+    lower.includes('timeout') ||
+    lower.includes('timed out')
+  );
+}
+
 /**
  * Batch-encrypt FHE inputs with a single ZKPoK bound strictly to `signer.address === msg.sender`.
+ * Automatically retries transient Zama Sepolia relayer 503/502/ring-balancer blips.
  */
 export async function encryptBatchLive(
   signer: SignerBundle,
   contractAddress: Address,
   specs: readonly FheInputSpec[],
+  options?: { onRetry?: (attempt: number, max: number) => void },
 ): Promise<EncryptedBatchOutput> {
   if (specs.length === 0) {
     return { handles: [], inputProof: '0x' as Hex };
@@ -221,17 +243,38 @@ export async function encryptBatchLive(
     return { type: 'euint64' as const, value: BigInt(spec.value) };
   });
 
-  const sdk = await getZamaSdkForSigner(signer);
-  const res = await sdk.encrypt({
-    values: typedValues,
-    contractAddress,
-    userAddress: signer.address,
-  });
+  const retryDelays = [1200, 2400, 4000] as const;
+  const maxAttempts = retryDelays.length + 1;
+  let lastErr: unknown;
 
-  return {
-    handles: res.encryptedValues.map((h) => h as Hex),
-    inputProof: res.inputProof as Hex,
-  };
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    try {
+      const sdk = await getZamaSdkForSigner(signer);
+      const res = await sdk.encrypt({
+        values: typedValues,
+        contractAddress,
+        userAddress: signer.address,
+      });
+
+      return {
+        handles: res.encryptedValues.map((h) => h as Hex),
+        inputProof: res.inputProof as Hex,
+      };
+    } catch (err) {
+      lastErr = err;
+      if (isUserRejectedError(err)) throw err;
+      const text = extractErrorText(err);
+      if (attempt < maxAttempts && isTransientRelayerError(text)) {
+        clearSdkCache(signer.address);
+        options?.onRetry?.(attempt + 1, maxAttempts);
+        await new Promise((resolve) => setTimeout(resolve, retryDelays[attempt - 1]));
+        continue;
+      }
+      throw new Error(formatCompactWeb3Error(err, 'Local ZKPoK encryption failed.'));
+    }
+  }
+
+  throw new Error(formatCompactWeb3Error(lastErr, 'Local ZKPoK encryption failed.'));
 }
 
 function isUserRejectedError(err: unknown): boolean {
@@ -647,8 +690,18 @@ export function formatCompactWeb3Error(err: unknown, fallback = 'Transaction fai
     .split(/Request Arguments:|Contract Call:|Raw Call Arguments:/i)[0]
     .replace(/\s+/g, ' ')
     .trim();
-  if (raw.toLowerCase().includes('user rejected') || raw.toLowerCase().includes('denied')) {
+  const rawLower = raw.toLowerCase();
+  if (rawLower.includes('user rejected') || rawLower.includes('denied')) {
     return 'Request was rejected in your wallet.';
+  }
+  if (
+    rawLower.includes('relayer.testnet.zama') ||
+    rawLower.includes('ring-balancer') ||
+    (rawLower.includes('status: 503') && rawLower.includes('key_url'))
+  ) {
+    const codeMatch = raw.match(/status:\s*(\d{3})/i);
+    const code = codeMatch ? `HTTP ${codeMatch[1]}` : 'HTTP 503';
+    return `Zama Sepolia relayer is temporarily unavailable (${code}). Retry shortly or switch to Practice mode.`;
   }
   if (!raw) return fallback;
   return raw.length > 210 ? `${raw.slice(0, 207)}...` : raw;
