@@ -114,8 +114,8 @@ export function HeroBanner() {
             </div>
 
             <h1 className="mt-2 font-display text-[25px] sm:text-[33px] lg:text-[36px] font-bold tracking-[-0.025em] leading-[1.08] text-[#F4F5F7]">
-              Private High-Limit Floor.
-              <span className="block text-[#E6B23C]">Zero House Sight.</span>
+              Play On-Chain.
+              <span className="block text-[#E6B23C]">Keep Every Hand Private.</span>
             </h1>
 
             <p className="mt-2.5 text-[13.5px] sm:text-[14.5px] font-medium leading-snug text-[#B9C3BF]">
