@@ -1,15 +1,15 @@
 # HTTPZ Casino — The End-to-End Encrypted On-Chain Casino
 
-> **From Shielded Payments (Zecasino) → Shielded House (Zama FHEVM)**
+> **From Off-Chain RNG → Shielded House on Zama FHEVM**
 > A private high-roller salon where not only are player balances encrypted using **Zama's official Sepolia ERC-7984 Confidential USDT (`cUSDT`)**, the **house's hidden state itself** — dealer hole cards, 5×5 minefields, crash curves, baccarat shoes, slot reels, 3-card poker hands, dice cups, and Texas Hold'em hole cards — lives and computes encrypted directly on Ethereum via **Zama FHEVM**.
 
 ---
 
-## The Thesis: Shielded Payments → Shielded House
+## The Thesis: Zero Off-Chain Servers → Shielded House
 
 Traditional crypto casinos hit a fundamental wall:
 
-- **Zcash / Shielded Payments (Zecasino era):** Shielded transfers hide *who* paid *how much*, but the game engine still runs on a centralized server — forcing players to trust a black-box house RNG and custodial balances.
+- **Custodial Web2 Casinos:** Hide dealer cards and user activity only by running balances and RNG inside a private centralized server — forcing players to trust a black-box house.
 - **Public Smart-Contract Casinos:** Putting games on-chain eliminates custodial risk, but public EVM storage leaks every secret immediately — you cannot deal a face-down Blackjack hole card, hide a 5×5 Mines grid, seal a Crash target, keep folded 3-Card Poker hands private, or deal private Hold'em hole cards on a transparent ledger.
 - **HTTPZ Casino on Zama FHEVM (The Shielded House):** By combining **Zama's official ERC-7984 Confidential USDT (`cUSDT` / `cUSDTMock`)** with **Zama FHEVM homomorphic state (`ebool`, `euint8`, `euint16`, `euint32`, `euint64`)** and **ACL-gated decryption**, HTTPZ Casino brings **14 true hidden-information casino games** fully on-chain. Neither validators, indexers, opponents, nor the house can peek at encrypted cards, tiles, reels, Plinko paths, Keno draws, or wagers until the protocol's cryptographic reveal step.
 
@@ -116,7 +116,7 @@ npm run compile
 npm test
 ```
 
-The Hardhat FHEVM test suite covers all contracts across 9 test files (`CoreVault.test.ts`, `ConfidentialBlackjack.test.ts`, `EncryptedMines.test.ts`, `HouseFastGames.test.ts`, `NewCasinoGames.test.ts`, `ExtraCasinoGames.test.ts`, `PvPGames.test.ts`, `SecurityFixes.test.ts`, and `AuditFindings.test.ts`) with **86 passing tests**.
+The Hardhat FHEVM test suite covers all contracts across 9 test files (`CoreVault.test.ts`, `ConfidentialBlackjack.test.ts`, `EncryptedMines.test.ts`, `HouseFastGames.test.ts`, `NewCasinoGames.test.ts`, `ExtraCasinoGames.test.ts`, `PvPGames.test.ts`, `SecurityFixes.test.ts`, and `PropertyAndRegression.test.ts`) with **86 passing tests**.
 
 ### 2. Deploy All Contracts
 

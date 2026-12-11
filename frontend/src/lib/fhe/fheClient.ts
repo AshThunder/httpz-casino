@@ -747,6 +747,31 @@ async function resolveNextLocalNonce(address: Address, forceBumpFrom?: number): 
 }
 
 const MAX_RETRY_GAS = 12_000_000n;
+const MIN_SEPOLIA_PRIORITY_FEE_WEI = 50_000_000n; // 0.05 gwei floor prevents PublicNode 2-wei stalls
+
+/**
+ * Estimates EIP-1559 fees with a 0.05 gwei priority-fee floor so local-account txs
+ * are picked up in the next Sepolia block even when PublicNode suggests `0x2` wei.
+ */
+async function resolveFastSepoliaFees(): Promise<{
+  maxPriorityFeePerGas: bigint;
+  maxFeePerGas: bigint;
+} | null> {
+  try {
+    const fees = await getSepoliaPublicClient().estimateFeesPerGas();
+    const prio =
+      fees.maxPriorityFeePerGas && fees.maxPriorityFeePerGas >= MIN_SEPOLIA_PRIORITY_FEE_WEI
+        ? fees.maxPriorityFeePerGas
+        : MIN_SEPOLIA_PRIORITY_FEE_WEI;
+    const maxFee =
+      fees.maxFeePerGas && fees.maxFeePerGas > prio
+        ? fees.maxFeePerGas + prio
+        : prio * 6n;
+    return { maxPriorityFeePerGas: prio, maxFeePerGas: maxFee };
+  } catch {
+    return null;
+  }
+}
 
 /**
  * Estimates gas and pads it (+35% + 30k). Raw `eth_estimateGas` returns the *exact minimum*
@@ -844,7 +869,10 @@ export async function writeContractAndWaitReliable(
     for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
       const nonce = await resolveNextLocalNonce(signer.address, forcedFloor);
       try {
-        const gas = await resolvePaddedGas(signer, params, gasOverride);
+        const [gas, fastFees] = await Promise.all([
+          resolvePaddedGas(signer, params, gasOverride),
+          resolveFastSepoliaFees(),
+        ]);
         const hash = await signer.walletClient.writeContract({
           account: signer.account,
           chain: sepolia,
@@ -854,6 +882,7 @@ export async function writeContractAndWaitReliable(
           args: params.args ?? [],
           nonce,
           ...(gas ? { gas } : {}),
+          ...(fastFees ?? {}),
         });
 
         // Reserve next nonce immediately on successful broadcast
@@ -1123,6 +1152,7 @@ export async function sweepSessionEthLive(
     for (let attempt = 1; attempt <= 4; attempt += 1) {
       const nonce = await resolveNextLocalNonce(sessionSigner.address, forcedFloor);
       try {
+        const fastFees = await resolveFastSepoliaFees();
         const txHash = await sessionSigner.walletClient.sendTransaction({
           account: sessionSigner.account,
           chain: sepolia,
@@ -1130,6 +1160,7 @@ export async function sweepSessionEthLive(
           value,
           gas: 21_000n,
           nonce,
+          ...(fastFees ?? {}),
         });
         localNextNonceMap.set(key, Math.max(localNextNonceMap.get(key) ?? 0, nonce + 1));
         await client.waitForTransactionReceipt({ hash: txHash, timeout: 60_000 });

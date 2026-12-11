@@ -191,6 +191,29 @@ const SESSION_SEED_GAS_ETH = 0.015;
 const SESSION_TTL_SEC = 6 * 3600;
 const AUTO_GAS_MIN_ETH = 0.004;
 const PREFS_STORAGE_KEY = 'httpz_casino_v2_prefs';
+const INBUILT_LOCKED_STORAGE_KEY = 'httpz_casino_v2_inbuilt_locked';
+
+function setInbuiltLockedFlag(locked: boolean) {
+  if (typeof window === 'undefined') return;
+  try {
+    if (locked) {
+      window.localStorage.setItem(INBUILT_LOCKED_STORAGE_KEY, '1');
+    } else {
+      window.localStorage.removeItem(INBUILT_LOCKED_STORAGE_KEY);
+    }
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+function isInbuiltExplicitlyLocked(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return window.localStorage.getItem(INBUILT_LOCKED_STORAGE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
 
 export function generateCipherHandle(bytes = 32): string {
   let out = '0x';
@@ -1150,6 +1173,7 @@ export function CasinoProvider({ children }: { children: ReactNode }) {
           backedUp: false,
           label: 'HTTPZ Instant Wallet',
         });
+        setInbuiltLockedFlag(false);
 
         const signer = await bindInbuiltAccount(privateKey, record);
 
@@ -1321,6 +1345,7 @@ export function CasinoProvider({ children }: { children: ReactNode }) {
           backedUp: true,
           label: 'Imported HTTPZ Wallet',
         });
+        setInbuiltLockedFlag(false);
         const signer = await bindInbuiltAccount(privateKey, record);
         await refreshLiveAccount({ decryptBalance: false });
 
@@ -1352,6 +1377,7 @@ export function CasinoProvider({ children }: { children: ReactNode }) {
       }
       try {
         const { privateKey } = await unlockStoredInbuiltWallet(record, passphrase);
+        setInbuiltLockedFlag(false);
         const signer = await bindInbuiltAccount(privateKey, record);
         await refreshLiveAccount({ decryptBalance: false });
         void ensureSponsoredGasFor(signer);
@@ -1369,6 +1395,7 @@ export function CasinoProvider({ children }: { children: ReactNode }) {
   );
 
   const lockInbuiltWallet = useCallback(() => {
+    setInbuiltLockedFlag(true);
     ownerSignerRef.current = null;
     clearSdkCache();
     setInbuiltPrivateKey(null);
@@ -1381,6 +1408,22 @@ export function CasinoProvider({ children }: { children: ReactNode }) {
     setWalletDrawerOpen(false);
     playSound('click', soundOn);
   }, [soundOn]);
+
+  // Auto-restore unencrypted inbuilt wallet across reloads unless explicitly locked
+  const autoRestoredInbuiltRef = useRef(false);
+  useEffect(() => {
+    if (autoRestoredInbuiltRef.current) return;
+    autoRestoredInbuiltRef.current = true;
+    const record = readStoredInbuiltWallet();
+    if (!record || record.encrypted || isInbuiltExplicitlyLocked()) return;
+    void unlockStoredInbuiltWallet(record)
+      .then(async ({ privateKey }) => {
+        const signer = await bindInbuiltAccount(privateKey, record);
+        await refreshLiveAccount({ decryptBalance: false }).catch(() => {});
+        void ensureSponsoredGasFor(signer);
+      })
+      .catch(() => {});
+  }, [bindInbuiltAccount, ensureSponsoredGasFor, refreshLiveAccount]);
 
   const updateInbuiltPassphrase = useCallback(
     async (passphrase: string): Promise<boolean> => {
@@ -1418,6 +1461,7 @@ export function CasinoProvider({ children }: { children: ReactNode }) {
   }, [inbuiltPrivateKey, soundOn, walletAddress]);
 
   const burnInbuiltWallet = useCallback(() => {
+    setInbuiltLockedFlag(false);
     deleteStoredInbuiltWallet();
     ownerSignerRef.current = null;
     clearSdkCache();

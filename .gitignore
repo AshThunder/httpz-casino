@@ -18,4 +18,5 @@ contracts/deployments/
 !contracts/deployments/sepolia.json
 frontend/dist/
 frontend/.vite/
+demo-video/
 .DS_Store

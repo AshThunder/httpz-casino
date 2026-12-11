@@ -276,11 +276,24 @@ export default async function handler(req: ApiRequest, res: ApiResponse): Promis
       transport,
     });
 
+    const fees = await publicClient.estimateFeesPerGas().catch(() => null);
+    const minPrio = 50_000_000n; // 0.05 gwei floor for reliable Sepolia inclusion
+    const maxPriorityFeePerGas =
+      fees?.maxPriorityFeePerGas && fees.maxPriorityFeePerGas >= minPrio
+        ? fees.maxPriorityFeePerGas
+        : minPrio;
+    const maxFeePerGas =
+      fees?.maxFeePerGas && fees.maxFeePerGas > maxPriorityFeePerGas
+        ? fees.maxFeePerGas + maxPriorityFeePerGas
+        : maxPriorityFeePerGas * 6n;
+
     const txHash = await walletClient.sendTransaction({
       account: sponsorAccount,
       chain: sepolia,
       to: recipientAddr as Address,
       value: dripWei,
+      maxPriorityFeePerGas,
+      maxFeePerGas,
     });
 
     await publicClient.waitForTransactionReceipt({ hash: txHash, timeout: 45_000 });

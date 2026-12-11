@@ -98,23 +98,23 @@ const SESSION_CANNOT_DO: readonly string[] = [
 const EVOLUTION_ROWS = [
   {
     index: '01',
-    era: 'Zecasino (Zcash)',
-    verdict: 'Shielded payments only',
-    note: 'Private deposits and withdrawals, but a custodial Rust backend controlled balances and house RNG.',
+    era: 'Custodial Web2 Casinos',
+    verdict: 'Black-box house servers',
+    note: 'Instant UX and hidden house cards, yet players must trust a centralized database and off-chain RNG.',
     highlight: false,
   },
   {
     index: '02',
     era: 'Public EVM Casinos',
-    verdict: 'Transparent storage',
-    note: 'Self-custodial contracts, yet every card, minefield, and target is readable on-chain immediately.',
+    verdict: 'Transparent ledger leakage',
+    note: 'Self-custodial smart contracts, yet every card, minefield, and target is readable on-chain immediately.',
     highlight: false,
   },
   {
     index: '03',
     era: 'HTTPZ (Zama FHEVM)',
     verdict: 'Shielded house on-chain',
-    note: 'Custodial Rust backend deleted completely. Every balance, bet, deck, and die computes encrypted on-chain.',
+    note: 'Zero custodial servers. Every balance, wager, deck, minefield, and die computes encrypted directly on Ethereum.',
     highlight: true,
   },
 ] as const;
@@ -227,30 +227,23 @@ export function AboutPage() {
               id="about-thesis-heading"
               className="font-display text-[24px] sm:text-[30px] font-bold tracking-[-0.02em] leading-[1.14] text-[#F4F5F7]"
             >
-              Shielded Payments to{' '}
-              <span className="text-[#E6B23C]">Shielded House</span>
+              Zero Custodial Servers.{' '}
+              <span className="text-[#E6B23C]">Shielded House.</span>
             </h2>
 
             <p className="text-[14.5px] sm:text-[15px] leading-relaxed text-[#D6DBE5]">
-              HTTPZ Casino evolved directly from our earlier Zcash casino,{' '}
-              <a
-                href="https://github.com/AshThunder/zecasino"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="font-mono text-[13px] text-[#E6B23C] hover:text-[#F0C156] underline underline-offset-4 decoration-[#E6B23C]/40"
-              >
-                AshThunder/zecasino
-              </a>
-              . Shielded Zcash transfers hid deposits and payouts, yet the game loop still depended
-              on a custodial Rust backend for RNG, dealer state, and player balances.
+              Conventional Web2 crypto casinos hide dealer cards by running game logic inside
+              private off-chain servers, while public smart-contract casinos solve custody at the
+              cost of leaking every secret directly into transparent EVM storage.
             </p>
 
             <p className="text-[14px] sm:text-[15px] leading-relaxed text-[#9BA3B4]">
-              In HTTPZ Casino, we deleted the custodial Rust backend completely. Every bet, deck,
-              wheel spin, mine mask, die, and chip balance now lives directly on Ethereum Sepolia
-              using <strong className="font-semibold text-[#F4F5F7]">Zama FHEVM</strong> and
-              official <strong className="font-semibold text-[#F4F5F7]">ERC-7984 cUSDT</strong>.
-              There is no off-chain house database to trust, audit, or compromise.
+              HTTPZ Casino eliminates off-chain servers without exposing a single secret. Every
+              wager, deck, wheel spin, mine mask, die, and chip balance runs directly on Ethereum
+              Sepolia using <strong className="font-semibold text-[#F4F5F7]">Zama FHEVM</strong>{' '}
+              and official{' '}
+              <strong className="font-semibold text-[#F4F5F7]">ERC-7984 cUSDT</strong> — no
+              trusted RNG or house database to audit or compromise.
             </p>
           </div>
 
