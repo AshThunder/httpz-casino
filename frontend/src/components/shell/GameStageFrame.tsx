@@ -430,9 +430,9 @@ export function GameStageFrame({
         {/* Interactive 3D Game Stage Canvas (1st on mobile, Right Flex-1 on desktop) */}
         <div
           className={[
-            'order-1 lg:order-2 relative flex w-full min-w-0 shrink-0 lg:shrink h-[46dvh] min-h-[300px] max-h-[440px] lg:h-auto lg:min-h-0 lg:max-h-none lg:flex-1 flex-col overflow-hidden',
+            'order-1 lg:order-2 relative flex w-full min-w-0 shrink-0 lg:shrink lg:h-auto lg:min-h-0 lg:max-h-none lg:flex-1 flex-col overflow-hidden',
+            stageClassName ? stageClassName : 'h-[46dvh] min-h-[300px] max-h-[440px]',
             stageSurfaceClass,
-            stageClassName ?? '',
           ].join(' ')}
         >
           {/* Inset Architectural Brass Hairline Frame for Classic Salon Felt Tables */}

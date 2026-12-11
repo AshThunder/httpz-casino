@@ -105,7 +105,8 @@ export function KenoGame() {
         return prev.filter((x) => x !== num);
       }
       if (prev.length >= MAX_PICKS) {
-        return prev;
+        playSfx('toggle');
+        return [...prev.slice(1), num].sort((a, b) => a - b);
       }
       playSfx('toggle');
       return [...prev, num].sort((a, b) => a - b);
@@ -447,8 +448,9 @@ export function KenoGame() {
           </div>
         </div>
       }
+      stageClassName="h-auto min-h-[465px] max-h-none sm:min-h-[520px]"
       stage={
-        <div className="flex h-full min-h-0 flex-1 flex-col items-center justify-between gap-1.5 sm:gap-2 px-2 py-1.5 sm:px-6 sm:py-2.5 overflow-hidden">
+        <div className="flex h-full min-h-0 flex-1 flex-col items-center justify-between gap-1.5 sm:gap-2 px-1.5 py-1.5 sm:px-6 sm:py-2.5 overflow-hidden">
           {/* Top 5-Ball Sequential Draw Socket Strip */}
           <StageKenoDrawRail
             drawnNumbers={revealedDraws}
@@ -459,7 +461,7 @@ export function KenoGame() {
           />
 
           {/* Center Real-Time Interactive PBR 3D 5x5 Vault Grid + Brass Draw Sphere Rail */}
-          <div className="relative flex min-h-0 flex-1 w-full max-w-[840px] items-center justify-center">
+          <div className="relative flex h-[315px] sm:h-[360px] lg:h-auto lg:min-h-0 lg:flex-1 w-full max-w-[840px] items-center justify-center">
             <ThreeKenoStage
               picks={picks}
               revealedDraws={revealedDraws}

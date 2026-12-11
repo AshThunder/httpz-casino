@@ -618,6 +618,7 @@ export function ThreeKenoStage({
     canvas.style.display = 'block';
     canvas.style.width = '100%';
     canvas.style.height = '100%';
+    canvas.style.touchAction = 'manipulation';
     container.appendChild(canvas);
 
     const scene = new THREE.Scene();
@@ -1085,7 +1086,7 @@ export function ThreeKenoStage({
     // =========================================================================
     // 3. 25 Interactive Beveled Machined Titanium Numbered Tiles (1..25)
     // =========================================================================
-    const hitProxyGeo = trackGeo(new THREE.BoxGeometry(0.9, 0.28, 0.9));
+    const hitProxyGeo = trackGeo(new THREE.BoxGeometry(CELL_PITCH, 0.36, CELL_PITCH));
     const tileBezelGeo = trackGeo(
       createHollowFrameGeometry(0.86, 0.785, 0.08, 0.052, 0.026, 0.005),
     );
@@ -1218,8 +1219,16 @@ export function ThreeKenoStage({
       const aspect = w / h;
       camera.aspect = aspect;
 
-      const dist = Math.max(11.7, 14.0 / Math.max(0.75, aspect));
-      camera.position.set(0, dist * 0.75, dist * 0.665);
+      const vFovRad = THREE.MathUtils.degToRad(camera.fov);
+      const tanHalfV = Math.tan(vFovRad / 2);
+      const fitWidthDist = 2.95 / (tanHalfV * Math.max(0.72, aspect));
+      const isCompact = w < 640 || aspect < 1.35;
+      const dist = isCompact
+        ? Math.max(10.45, fitWidthDist)
+        : Math.max(11.4, 13.6 / Math.max(0.75, aspect));
+
+      camLookTarget.set(0, 0.02, isCompact ? -0.02 : 0.06);
+      camera.position.set(0, dist * (isCompact ? 0.77 : 0.75), dist * (isCompact ? 0.635 : 0.665));
       camera.lookAt(camLookTarget);
       camera.updateProjectionMatrix();
     };
@@ -1228,12 +1237,12 @@ export function ThreeKenoStage({
     const ro = new ResizeObserver(resize);
     ro.observe(container);
 
-    // Raycaster hover + click interaction
+    // Raycaster hover + unified mouse/touch tap interaction
     const raycaster = new THREE.Raycaster();
     const ndc = new THREE.Vector2();
 
     const pickKenoNumAtClient = (clientX: number, clientY: number): number | null => {
-      const rect = container.getBoundingClientRect();
+      const rect = canvas.getBoundingClientRect();
       if (rect.width <= 0 || rect.height <= 0) return null;
       ndc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
       ndc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
@@ -1246,15 +1255,46 @@ export function ThreeKenoStage({
 
     const isNumInteractive = (num: number | null): boolean => {
       if (num === null) return false;
-      const s = stateRef.current;
-      if (s.drawing) return false;
-      return s.picks.has(num) || s.pickCount < s.maxPicks;
+      return !stateRef.current.drawing;
+    };
+
+    let activeTap: { pointerId: number; x: number; y: number; num: number | null } | null = null;
+
+    const onPointerDown = (ev: PointerEvent) => {
+      if (ev.pointerType === 'mouse' && ev.button !== 0) return;
+      const num = pickKenoNumAtClient(ev.clientX, ev.clientY);
+      activeTap = { pointerId: ev.pointerId, x: ev.clientX, y: ev.clientY, num };
+      if (num !== null && isNumInteractive(num)) {
+        stateRef.current.hoveredNum = num;
+      }
     };
 
     const onPointerMove = (ev: PointerEvent) => {
+      if (ev.pointerType !== 'mouse') return;
       const num = pickKenoNumAtClient(ev.clientX, ev.clientY);
       stateRef.current.hoveredNum = num;
       canvas.style.cursor = isNumInteractive(num) ? 'pointer' : 'default';
+    };
+
+    const onPointerUp = (ev: PointerEvent) => {
+      if (!activeTap || activeTap.pointerId !== ev.pointerId) return;
+      const start = activeTap;
+      activeTap = null;
+      const moved = Math.hypot(ev.clientX - start.x, ev.clientY - start.y);
+      if (ev.pointerType !== 'mouse') {
+        stateRef.current.hoveredNum = null;
+      }
+      if (moved > 18) return;
+      const upNum = pickKenoNumAtClient(ev.clientX, ev.clientY);
+      const targetNum = upNum ?? start.num;
+      if (targetNum !== null && isNumInteractive(targetNum)) {
+        onToggleTileRef.current(targetNum);
+      }
+    };
+
+    const onPointerCancel = () => {
+      activeTap = null;
+      stateRef.current.hoveredNum = null;
     };
 
     const onPointerLeave = () => {
@@ -1262,21 +1302,16 @@ export function ThreeKenoStage({
       canvas.style.cursor = 'default';
     };
 
-    const onClick = (ev: MouseEvent) => {
-      const num = pickKenoNumAtClient(ev.clientX, ev.clientY);
-      if (num !== null && isNumInteractive(num)) {
-        onToggleTileRef.current(num);
-      }
-    };
-
     const onContextLost = (ev: Event) => {
       ev.preventDefault();
       setWebglFailed(true);
     };
 
+    canvas.addEventListener('pointerdown', onPointerDown, { passive: true });
     canvas.addEventListener('pointermove', onPointerMove, { passive: true });
+    canvas.addEventListener('pointerup', onPointerUp, { passive: true });
+    canvas.addEventListener('pointercancel', onPointerCancel, { passive: true });
     canvas.addEventListener('pointerleave', onPointerLeave, { passive: true });
-    canvas.addEventListener('click', onClick);
     canvas.addEventListener('webglcontextlost', onContextLost, false);
 
     const reducedMotionQuery = window.matchMedia?.('(prefers-reduced-motion: reduce)');
@@ -1327,7 +1362,7 @@ export function ThreeKenoStage({
           rig.capMesh.material = capStateMats[nextState];
         }
 
-        const interactive = !s.drawing && (isPicked || s.pickCount < s.maxPicks);
+        const interactive = !s.drawing;
         const hovered = interactive && s.hoveredNum === rig.num;
         rig.hoverProgress += ((hovered ? 1 : 0) - rig.hoverProgress) * damp;
 
@@ -1481,9 +1516,11 @@ export function ThreeKenoStage({
     return () => {
       if (rafId !== null) window.cancelAnimationFrame(rafId);
       ro.disconnect();
+      canvas.removeEventListener('pointerdown', onPointerDown);
       canvas.removeEventListener('pointermove', onPointerMove);
+      canvas.removeEventListener('pointerup', onPointerUp);
+      canvas.removeEventListener('pointercancel', onPointerCancel);
       canvas.removeEventListener('pointerleave', onPointerLeave);
-      canvas.removeEventListener('click', onClick);
       canvas.removeEventListener('webglcontextlost', onContextLost);
 
       for (const geo of geometries) geo.dispose();
@@ -1528,7 +1565,7 @@ export function ThreeKenoStage({
       ref={mountRef}
       role="region"
       aria-label="Interactive 3D Keno 5x5 Numbered Vault Grid and Brass Draw Sphere Rail"
-      className={['relative select-none overflow-hidden', className ?? ''].join(' ')}
+      className={['relative select-none touch-manipulation overflow-hidden', className ?? ''].join(' ')}
     />
   );
 }

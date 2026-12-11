@@ -332,47 +332,51 @@ function buildCardFrontTexture(
   const H = 712;
   const [canvas, ctx] = createCanvas(W, H);
 
-  // Warm ivory linen card stock base with gentle studio sheen gradient
+  // Matte warm-ivory casino linen stock (calibrated to avoid specular glare washout under studio lighting)
   const baseGrad = ctx.createLinearGradient(0, 0, W, H);
-  baseGrad.addColorStop(0, '#FCF9F2');
-  baseGrad.addColorStop(0.52, '#F7F4EC');
-  baseGrad.addColorStop(1, '#ECE5D6');
+  baseGrad.addColorStop(0, '#EFEAD9');
+  baseGrad.addColorStop(0.52, '#E7E0CC');
+  baseGrad.addColorStop(1, '#DCD3BD');
   ctx.fillStyle = baseGrad;
   ctx.fillRect(0, 0, W, H);
 
   // Fine subtle cross-hatched linen paper grain
-  ctx.fillStyle = 'rgba(130, 118, 95, 0.032)';
+  ctx.fillStyle = 'rgba(110, 98, 76, 0.036)';
   for (let y = 0; y < H; y += 6) {
     ctx.fillRect(0, y, W, 1);
   }
-  ctx.fillStyle = 'rgba(130, 118, 95, 0.025)';
+  ctx.fillStyle = 'rgba(110, 98, 76, 0.028)';
   for (let x = 0; x < W; x += 6) {
     ctx.fillRect(x, 0, 1, H);
   }
 
-  // Subtle champagne-gold inner architectural border
-  ctx.strokeStyle = 'rgba(194, 152, 60, 0.42)';
-  ctx.lineWidth = 2.5;
+  // Crisp subtle dark outer card rim + champagne-gold inner frame for clear separation on mobile
+  ctx.strokeStyle = 'rgba(18, 21, 28, 0.22)';
+  ctx.lineWidth = 4;
+  strokeRoundedRect2D(ctx, 4, 4, W - 8, H - 8, 26);
+
+  ctx.strokeStyle = 'rgba(180, 138, 48, 0.48)';
+  ctx.lineWidth = 2.6;
   strokeRoundedRect2D(ctx, 20, 20, W - 40, H - 40, 22);
 
-  ctx.strokeStyle = 'rgba(194, 152, 60, 0.16)';
+  ctx.strokeStyle = 'rgba(180, 138, 48, 0.18)';
   ctx.lineWidth = 1.2;
   strokeRoundedRect2D(ctx, 28, 28, W - 56, H - 56, 17);
 
-  const ink = isRedSuit(suit) ? '#B91C1C' : '#12151C';
+  const ink = isRedSuit(suit) ? '#A8141A' : '#0B0E14';
   const isCourt = rank === 'J' || rank === 'Q' || rank === 'K';
   const isAce = rank === 'A';
 
-  // Draw bold jumbo top-left & mirrored bottom-right indices for unmistakable 3/4 readability
+  // Draw bold jumbo top-left & mirrored bottom-right indices for unmistakable mobile & 3/4 readability
   const drawCornerIndex = () => {
     ctx.save();
     ctx.fillStyle = ink;
-    const fontSize = rank === '10' ? 78 : 88;
-    ctx.font = `700 ${fontSize}px "Space Grotesk", "Plus Jakarta Sans", ui-sans-serif, sans-serif`;
+    const fontSize = rank === '10' ? 86 : 96;
+    ctx.font = `800 ${fontSize}px "Space Grotesk", "Plus Jakarta Sans", ui-sans-serif, sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'top';
-    ctx.fillText(rank, 76, 36);
-    drawSuitPip(ctx, suit, 76, 152, 54, ink);
+    ctx.fillText(rank, 78, 32);
+    drawSuitPip(ctx, suit, 78, 156, 60, ink);
     ctx.restore();
   };
 
@@ -2139,12 +2143,11 @@ export function ThreeCardTableStage({
       const frontMat = new THREE.MeshPhysicalMaterial({
         map: frontTex,
         bumpMap: linenBumpTex,
-        bumpScale: 0.0045,
-        roughness: 0.44,
-        metalness: 0.02,
-        clearcoat: 0.24,
-        clearcoatRoughness: 0.28,
-        envMapIntensity: 0.85,
+        bumpScale: 0.003,
+        roughness: 0.84,
+        metalness: 0.0,
+        clearcoat: 0.0,
+        envMapIntensity: 0.22,
       });
 
       const frontMesh = new THREE.Mesh(cardFrontGeo, frontMat);
@@ -2358,9 +2361,12 @@ export function ThreeCardTableStage({
 
       const aspect = viewportW / viewportH;
       camera.aspect = aspect;
-      // Keep full sculpted mahogany rail + shoe + chip stacks framed with generous card readability
-      baseCamDist = Math.max(10.8, 18.8 / Math.max(0.85, aspect));
-      camera.position.set(0, baseCamDist * 0.77, baseCamDist * 0.635);
+      // Keep full sculpted mahogany rail + shoe + chip stacks framed, with tighter zoom on mobile for crisp card readability
+      const isCompact = viewportW < 640 || aspect < 1.35;
+      baseCamDist = isCompact
+        ? Math.max(10.8, 15.2 / Math.max(0.82, aspect))
+        : Math.max(10.8, 18.8 / Math.max(0.85, aspect));
+      camera.position.set(0, baseCamDist * (isCompact ? 0.79 : 0.77), baseCamDist * (isCompact ? 0.61 : 0.635));
       camera.lookAt(camLookTarget);
       camera.updateProjectionMatrix();
     };
@@ -2660,12 +2666,12 @@ export function ThreeCardTableStage({
           </div>
         ))}
 
-        {/* 3D Chip Stack Pot / Stake Readout */}
+        {/* 3D Chip Stack Pot / Stake Readout (desktop/tablet — hidden on narrow mobile so left card stays unobstructed) */}
         {potLabel && (
           <div
             ref={potHudRef}
             style={{ opacity: 0, left: 0, top: 0 }}
-            className="absolute will-change-transform transition-opacity duration-200"
+            className="hidden sm:block absolute will-change-transform transition-opacity duration-200"
           >
             <div className="rounded-md border border-[#E6B23C]/45 bg-[#0E1117]/92 px-3 py-0.5 font-mono-num text-[12px] font-bold tabular-nums text-[#F0C869] whitespace-nowrap shadow-[0_4px_12px_rgba(0,0,0,0.4)]">
               {potLabel}
