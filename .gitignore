@@ -14,8 +14,9 @@ contracts/artifacts/
 contracts/cache/
 contracts/types/
 contracts/typechain-types/
-contracts/deployments/
+contracts/deployments/*
 !contracts/deployments/sepolia.json
+contracts/fhevmTemp/
 frontend/dist/
 frontend/.vite/
 demo-video/

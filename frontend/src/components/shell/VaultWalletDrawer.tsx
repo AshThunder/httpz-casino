@@ -1130,7 +1130,7 @@ export function VaultWalletDrawer() {
                     <p className="mt-1 text-[13px] leading-relaxed text-[#9BA3B4]">
                       {isSepoliaView
                         ? 'Calls USDTMock.mint() and wraps into Official Zama Sepolia ERC-7984 cUSDT on-chain.'
-                        : 'Top up your local simulated cUSDT balance to test all 14 encrypted 3D tables.'}
+                        : 'Top up your local simulated cUSDT balance to test all 14 encrypted tables.'}
                     </p>
                   </div>
 

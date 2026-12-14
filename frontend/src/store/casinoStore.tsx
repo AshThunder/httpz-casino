@@ -192,6 +192,10 @@ const SESSION_TTL_SEC = 6 * 3600;
 const AUTO_GAS_MIN_ETH = 0.004;
 const PREFS_STORAGE_KEY = 'httpz_casino_v2_prefs';
 const INBUILT_LOCKED_STORAGE_KEY = 'httpz_casino_v2_inbuilt_locked';
+const MY_BETS_STORAGE_KEY = 'httpz_casino_v2_my_bets';
+const XRAY_FEED_STORAGE_KEY = 'httpz_casino_v2_xray_feed';
+const MAX_STORED_BETS = 200;
+const MAX_STORED_XRAY = 150;
 
 function setInbuiltLockedFlag(locked: boolean) {
   if (typeof window === 'undefined') return;
@@ -465,6 +469,71 @@ function readRouteFromHash(): ParsedHashRoute {
   }
   const game = getGameById(head);
   return { gameId: game ? game.id : null, page: null, helpFocusGameId: null };
+}
+
+function loadInitialTape(): TapeEntry[] {
+  const seeds = createInitialTape();
+  if (typeof window === 'undefined') return seeds;
+  try {
+    const raw = window.localStorage.getItem(MY_BETS_STORAGE_KEY);
+    if (!raw) return seeds;
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return seeds;
+    const seen = new Set<string>();
+    const saved: TapeEntry[] = [];
+    for (const item of parsed) {
+      if (
+        item &&
+        typeof item === 'object' &&
+        typeof item.id === 'string' &&
+        typeof item.gameId === 'string' &&
+        typeof item.gameName === 'string' &&
+        typeof item.wager === 'number' &&
+        typeof item.timestamp === 'number' &&
+        item.player === 'You' &&
+        !seen.has(item.id)
+      ) {
+        seen.add(item.id);
+        saved.push(item as TapeEntry);
+      }
+    }
+    if (saved.length === 0) return seeds;
+    return [...saved.slice(0, MAX_STORED_BETS), ...seeds.filter((s) => !seen.has(s.id))];
+  } catch {
+    return seeds;
+  }
+}
+
+function loadInitialXRay(): XRayEntry[] {
+  const seeds = createInitialXRay();
+  if (typeof window === 'undefined') return seeds;
+  try {
+    const raw = window.localStorage.getItem(XRAY_FEED_STORAGE_KEY);
+    if (!raw) return seeds;
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return seeds;
+    const seen = new Set<string>();
+    const saved: XRayEntry[] = [];
+    for (const item of parsed) {
+      if (
+        item &&
+        typeof item === 'object' &&
+        typeof item.id === 'string' &&
+        typeof item.gameId === 'string' &&
+        typeof item.handle === 'string' &&
+        typeof item.timestamp === 'number' &&
+        !item.id.startsWith('seed-') &&
+        !seen.has(item.id)
+      ) {
+        seen.add(item.id);
+        saved.push(item as XRayEntry);
+      }
+    }
+    if (saved.length === 0) return seeds;
+    return [...saved.slice(0, MAX_STORED_XRAY), ...seeds.filter((s) => !seen.has(s.id))];
+  } catch {
+    return seeds;
+  }
 }
 
 interface StoredPrefs {
@@ -784,8 +853,8 @@ export function CasinoProvider({ children }: { children: ReactNode }) {
     'plinko',
     'roulette',
   ]);
-  const [liveTape, setLiveTape] = useState<TapeEntry[]>(createInitialTape);
-  const [xrayFeed, setXrayFeed] = useState<XRayEntry[]>(createInitialXRay);
+  const [liveTape, setLiveTape] = useState<TapeEntry[]>(loadInitialTape);
+  const [xrayFeed, setXrayFeed] = useState<XRayEntry[]>(loadInitialXRay);
 
   // Shell overlays
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(false);
@@ -857,6 +926,30 @@ export function CasinoProvider({ children }: { children: ReactNode }) {
       // Ignore storage quota errors
     }
   }, [sfxVolume, reducedMotionPref, hideBalanceOnLoad, hotkeysEnabled, lossLimit]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      const personalBets = liveTape
+        .filter((entry) => entry.player === 'You')
+        .slice(0, MAX_STORED_BETS);
+      window.localStorage.setItem(MY_BETS_STORAGE_KEY, JSON.stringify(personalBets));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [liveTape]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      const userEntries = xrayFeed
+        .filter((entry) => !entry.id.startsWith('seed-'))
+        .slice(0, MAX_STORED_XRAY);
+      window.localStorage.setItem(XRAY_FEED_STORAGE_KEY, JSON.stringify(userEntries));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [xrayFeed]);
 
   // Listen to external EIP-1193 provider account/chain events while connected
   useEffect(() => {
@@ -943,7 +1036,7 @@ export function CasinoProvider({ children }: { children: ReactNode }) {
             txHash: entry.txHash,
           },
           ...prev,
-        ].slice(0, 50),
+        ].slice(0, MAX_STORED_XRAY),
       );
     },
     [],
@@ -2383,7 +2476,7 @@ export function CasinoProvider({ children }: { children: ReactNode }) {
         txHash: options?.txHash,
       };
 
-      setXrayFeed((prev) => [xrayEntry, ...prev].slice(0, 50));
+      setXrayFeed((prev) => [xrayEntry, ...prev].slice(0, MAX_STORED_XRAY));
       playSound('chip', soundOn);
 
       return {
@@ -2576,7 +2669,7 @@ export function CasinoProvider({ children }: { children: ReactNode }) {
           });
         }
 
-        return next.slice(0, 50);
+        return next.slice(0, MAX_STORED_XRAY);
       });
 
       const tapeEntry: TapeEntry = {
@@ -2596,7 +2689,7 @@ export function CasinoProvider({ children }: { children: ReactNode }) {
         timestamp,
       };
 
-      setLiveTape((prev) => [tapeEntry, ...prev].slice(0, 50));
+      setLiveTape((prev) => [tapeEntry, ...prev].slice(0, MAX_STORED_BETS));
 
       if (outcome === 'win') {
         playSound(multiplier >= 3 ? 'bigWin' : 'win', soundOn);

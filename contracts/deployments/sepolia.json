@@ -1,0 +1,30 @@
+{
+  "network": "sepolia",
+  "chainId": 11155111,
+  "deployer": "0xB1c0527d9353FDa9c25df2EbFD78cFb4c2472BB5",
+  "deployedAt": "2026-12-06T16:14:34.443Z",
+  "tokenSymbol": "cUSDT",
+  "underlyingUsdt": "0xa7dA08FafDC9097Cc0E7D4f113A61e31d7e8e9b0",
+  "houseLiquidityBaseUnits": "3000000000000",
+  "liquidityTxHash": "0x1057b89aea7e1c1ca5a7d4a9722a82feb5e29a37c0c0408d1d6bb75adb5a8ac4",
+  "liquidityTopupTxHash": "0xe6e582ee0c4aa1342b319bc9ebcb046746f36ad85ab76b68cff0c6b420f8272c",
+  "vaultBalanceHandle": "0xd5694bd802a15ecb1a8603e560f6157fdb59722922ff0000000000aa36a70500",
+  "contracts": {
+    "ConfidentialChip": "0x4E7B06D78965594eB5EF5414c357ca21E1554491",
+    "CasinoVault": "0x3C71f8C4149579D629819A393E1155d4505B53A0",
+    "ConfidentialBlackjack": "0x8dE92a8Df4492B8e71171B97181F14b632645129",
+    "EncryptedMines": "0x1A5D4B01e48aEa692a35882D1F02F29bccE9aA7B",
+    "SealedCrash": "0xCAF8B6cf11be145A8bcA7f977dcfC7589dD1ac5b",
+    "ConfidentialDice": "0xB6D73445E40C15D530C60907c05A1554A88d16A3",
+    "ConfidentialRoulette": "0x1f6DDB3e4fE5D80B6797282E88dDDE7B1731D934",
+    "ConfidentialCoinflip": "0xd6fc601EeD5b323D422871B919fEFC4a442B7057",
+    "ConfidentialBaccarat": "0x9cADBdF1bf7c2b1e239E75aD2068C4044E0a3AD9",
+    "ConfidentialSlots": "0x1B545e3504231F11e51373De7Ae38E2B2f61b021",
+    "ConfidentialThreeCardPoker": "0xC87a51214b1509A2e68D861c5fE8Ae6AC60801E9",
+    "ConfidentialPlinko": "0xAd1dcEd6C1e95A93daD285227a6Fd7Eb5D7C9A98",
+    "ConfidentialHiLo": "0x53773C6E277198F500B9A2ECFA28F0D272243350",
+    "ConfidentialKeno": "0x52fAF031465c20EeD4B5800A88CF72Ab915b0790",
+    "LiarsDice": "0x861B3884A2DD10B61dB02993AC1D1fe0Eff77ceA",
+    "HeadsUpHoldem": "0x37ACc81E6868F2d443C6431ec9D9a392170c0301"
+  }
+}

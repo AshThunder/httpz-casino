@@ -1,7 +1,18 @@
 # HTTPZ Casino — The End-to-End Encrypted On-Chain Casino
 
-> **From Off-Chain RNG → Shielded House on Zama FHEVM**
-> A private high-roller salon where not only are player balances encrypted using **Zama's official Sepolia ERC-7984 Confidential USDT (`cUSDT`)**, the **house's hidden state itself** — dealer hole cards, 5×5 minefields, crash curves, baccarat shoes, slot reels, 3-card poker hands, dice cups, and Texas Hold'em hole cards — lives and computes encrypted directly on Ethereum via **Zama FHEVM**.
+> **Play On-Chain. Keep Every Hand Private.**
+> A private on-chain casino where player balances are encrypted using **Zama's official Sepolia ERC-7984 Confidential USDT (`cUSDT`)**, and the **house's hidden state itself** — dealer hole cards, 5×5 minefields, crash curves, baccarat shoes, slot reels, 3-card poker hands, dice cups, and Texas Hold'em hole cards — lives and computes encrypted directly on Ethereum via **Zama FHEVM**.
+
+- **Live App (Sepolia + Gas-Free Inbuilt Wallet):** https://httpz-casino.vercel.app
+- **Vault Reserve:** **`3,000,000 official Zama cUSDT`** locked in `CasinoVault`
+- **Verified Contracts:** **15 / 15** contracts verified on **Sepolia Etherscan & Sourcify** (`chainId: 11155111`)
+- **Automated FHEVM Tests:** **`86 / 86` passing** across 9 Hardhat suites
+
+### Documentation
+- **[Judges & Reviewers Guide](JUDGES_GUIDE.md)** — 3-minute live Sepolia walkthrough (no Sepolia ETH needed) & local test instructions
+- **[Technical Architecture](ARCHITECTURE.md)** — FHEVM wager lifecycle, ACL isolation, Zero-Reveal fold, and direct gas sponsorship design
+- **[Security & Threat Model](SECURITY.md)** — cryptographic threat matrix, verified security invariants, RNG audit, client-side key custody, and disclosure policy
+- **[Contributing Guide](CONTRIBUTING.md)** — local dev setup, ABI export workflow, and PR quality gates
 
 ---
 
@@ -28,7 +39,7 @@ On **Ethereum Sepolia (`11155111`)**, HTTPZ Casino operates natively on **Zama's
 
 ## Architecture Overview
 
-HTTPZ Casino consists of **15 live Sepolia contracts** (`CasinoVault` + **14 confidential games**, plus Zama's official Sepolia `cUSDT` wrapper) built with `@fhevm/solidity 0.11.1` (Solidity `0.8.27`), a **React 19 + Vite + Three.js PBR 3D + pure `viem` + `@zama-fhe/sdk@3.9.1`** frontend in `frontend/`, and a **serverless gas-sponsorship endpoint** (`frontend/api/sponsor-gas.ts`):
+HTTPZ Casino consists of **15 live Sepolia contracts** (`CasinoVault` + **14 confidential games**, plus Zama's official Sepolia `cUSDT` wrapper) built with `@fhevm/solidity 0.11.1` (Solidity `0.8.27`), a **React 19 + Vite + Three.js PBR 3D + pure `viem` + `@zama-fhe/sdk@3.9.2`** frontend in `frontend/`, and a **serverless gas-sponsorship endpoint** (`frontend/api/sponsor-gas.ts`):
 
 ```text
 ┌────────────────────────────────────────────────────────────────────────────┐
@@ -95,8 +106,12 @@ Casino games break down when every Hit, Tile Pick, or Raise triggers a MetaMask 
    - Why **direct ETH sponsorship** instead of a meta-tx relayer: in Zama FHEVM, `FHE.fromExternal` and `FHE.allow` bind to `msg.sender`. A relayer acting as `sessionKey` would gain ACL permission to decrypt player hole cards. Sponsoring ETH directly to the user's local EOA keeps every private card, tile, and die strictly unreadable by the house.
 2. **External Browser Wallets (EIP-6963: MetaMask, Rabby, Phantom, Coinbase, etc.)**
    - Connect directly with `Direct Wallet` signing or activate a **gas-sponsored Salon Session Key** (`vault.registerSessionKey(burner, expiry)`) for zero-popup play while keeping your `cUSDT` in your primary wallet, revocable & ETH-sweepable in one click.
-3. **Instant Practice Mode**
-   - Immediate local 3D salon play across all 14 tables with a simulated `1,000 cUSDT` bankroll and Ciphertext X-Ray inspector before connecting or switching to Sepolia.
+3. **Live FHE Telemetry, Fairness X-Ray & Persistent History**
+   - Every Sepolia transaction streams real-time cryptographic telemetry (`ZKPoK Encrypt` → `Sepolia FHEVM` → `EIP-712 ACL` / `Zama KMS` → `FHE.checkSignatures`) with live step timings, `0x...` ciphertext handles, and Etherscan links inside **Fairness X-Ray**.
+   - Personal bet history (**My Bets**), **X-Ray proofs**, preferences, and unencrypted inbuilt wallet sessions persist cleanly across page reloads via `localStorage`.
+   - Built-in Sepolia reliability: `0.05 gwei` minimum priority fee floor (`resolveFastSepoliaFees`) prevents PublicNode `2 wei` stalls, plus automatic retry on transient Zama testnet relayer `503` blips.
+4. **Instant Practice Mode & Mobile-Ready 3D UX**
+   - Immediate local 3D play across all 14 tables with a simulated `1,000 cUSDT` bankroll, mobile-calibrated touch controls (responsive Keno vault grid & anti-glare matte 3D cards), and full **Fairness X-Ray** inspection before switching to Sepolia.
 
 ---
 
@@ -127,7 +142,7 @@ cd contracts
 npm run deploy:local
 ```
 
-**Ethereum Sepolia Testnet (uses official Zama Sepolia `cUSDT`, deploys `CasinoVault` + 14 games, registers all 14 games, wraps `1,000,000 cUSDT` house bankroll into `CasinoVault`, and exports ABIs):**
+**Ethereum Sepolia Testnet (uses official Zama Sepolia `cUSDT`, deploys `CasinoVault` + 14 games, registers all 14 games, wraps an initial `1,000,000 cUSDT` bankroll into `CasinoVault` — live vault topped up to `3,000,000 cUSDT` — and exports ABIs):**
 
 ```bash
 cd contracts
@@ -224,7 +239,10 @@ All contracts are deployed and verified live on **Ethereum Sepolia (`chainId: 11
 │   ├── deploy/deploy.ts                   # Sepolia (official cUSDT) & local deploy + ABI export
 │   ├── deployments/                       # Generated <network>.json manifests
 │   └── test/                              # 86 FHEVM mock-coprocessor tests
-├── INVARIANTS.md                          # 25 audited economic, ACL & FHE invariants
+├── ARCHITECTURE.md                        # FHEVM lifecycle, ACL & gas-sponsorship architecture
+├── CONTRIBUTING.md                        # Local setup, testing & PR guidelines
+├── JUDGES_GUIDE.md                        # 3-minute live & local evaluation guide for judges
+├── SECURITY.md                            # Threat model, RNG audit & vulnerability disclosure
 └── frontend/
     ├── api/
     │   └── sponsor-gas.ts                 # Serverless EIP-191 Sepolia ETH gas sponsor

@@ -957,7 +957,7 @@ export function FairnessPage() {
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-3">
           <div className="space-y-1">
             <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-[#34D399]">
-              INVARIANTS.md · Security Verification
+              SECURITY.md · Threat Model &amp; Verification
             </p>
             <h2
               id="audit-summary-heading"
@@ -972,7 +972,7 @@ export function FairnessPage() {
           </div>
 
           <a
-            href={`${SEPOLIA_CONTRACTS.githubRepoUrl}/blob/main/INVARIANTS.md`}
+            href={`${SEPOLIA_CONTRACTS.githubRepoUrl}/blob/main/SECURITY.md`}
             target="_blank"
             rel="noopener noreferrer"
             className="inline-flex min-h-[40px] shrink-0 items-center justify-center gap-1.5 rounded-lg bg-[#171C26] hover:bg-[#1F2533] border border-white/[0.08] px-3.5 text-[12.5px] font-semibold text-[#F4F5F7] transition-colors whitespace-nowrap"

@@ -119,7 +119,7 @@ export function HeroBanner() {
             </h1>
 
             <p className="mt-2.5 text-[13.5px] sm:text-[14.5px] font-medium leading-snug text-[#B9C3BF]">
-              14 encrypted 3D tables · Zero custodial servers · KMS verified
+              14 encrypted tables · Zero custodial servers · KMS verified
             </p>
           </div>
 
