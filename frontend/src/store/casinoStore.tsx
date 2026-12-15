@@ -180,7 +180,7 @@ export const SEPOLIA_CONTRACTS = {
   liquidityAmount: '3,000,000 cUSDT',
   liquidityTxHash: '0xe6e582ee0c4aa1342b319bc9ebcb046746f36ad85ab76b68cff0c6b420f8272c',
   vaultBalanceHandle: '0xd5694bd802a15ecb1a8603e560f6157fdb59722922ff0000000000aa36a70500',
-  zamaPortalUrl: 'https://portfolio.zama.ai',
+  zamaPortalUrl: 'https://app.zama.org',
   etherscanBaseUrl: 'https://sepolia.etherscan.io',
   githubRepoUrl: 'https://github.com/AshThunder/httpz-casino',
   games: LIVE_ADDRESSES.games,
